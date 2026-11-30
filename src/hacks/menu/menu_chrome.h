@@ -171,8 +171,9 @@ inline bool menu_group_begin(const char* name, float w = 0.f, float fixedH = 0.f
     const char* end = ImGui::FindRenderedTextEnd(name);
     ImFont* f = BoldFont();
     const ImVec2 ts = f->CalcTextSizeA(f->FontSize, FLT_MAX, 0.f, name, end);
+    // aventum group (+0x23f6a0): title = accent
     pdl->AddText(f, f->FontSize, ImVec2(top.x + (child->Size.x - ts.x) * 0.5f, top.y + (20.f - ts.y) * 0.5f),
-                 ImGui::GetColorU32(ImGuiCol_Text, anim.AnimationData->second), name, end);
+                 g_menu_aventum ? Accent() : ImGui::GetColorU32(ImGuiCol_Text, anim.AnimationData->second), name, end);
     RenderFadedGradientLine(pdl, ImVec2(top.x, child->Pos.y), ImVec2(child->Size.x, 1.f), ImColor(Accent()));
 
     ImRect clip(top, bot);
@@ -303,6 +304,13 @@ inline void FlowEnd()
 // "movement" here, folding its 3 existing sub-tabs in) needs no new plumbing.
 struct SidebarTab { const char* name; const char* const* pages; int pageCount; };
 
+// aventum tab bar (+0x240570): selected tab = 2 horizontal halves over its whole rect, accent alpha 0 -> 4 % -> 0
+inline void AventumTabGlow(ImDrawList* dl, const ImVec2& pos, const ImVec2& size, const ImColor& accent, float amount)
+{
+    if (amount > 0.f)
+        RenderFadedGradientLine(dl, pos, size, ImColor(accent.Value.x, accent.Value.y, accent.Value.z, 0.04f * amount));
+}
+
 // One tab box + its flyout. `openT` is this tab's own open/close spring value [0,1],
 // written back by the caller (it owns the array so every tab's spring persists).
 // Returns true if this tab was clicked (always), writes into `page` if a page row
@@ -329,15 +337,18 @@ inline bool SidebarTab_Draw(const SidebarTab& t, int tabIdx, bool selected, int&
     auto sel = ImAnimationHelper(sid, dt); const float lit = sel.Update(2.f, selected ? 2.f : -2.f);
 
     const float rnd = ImGui::GetStyle().WindowRounding - 2.f;
-    dl->AddRectFilled(a, b, kBandBg(), rnd);
-    dl->AddRect(a, b, kTabBorder(), rnd);
     const ImColor accentC = ImGui::GetColorU32(ImGuiCol_Accent);
+    dl->AddRectFilled(a, b, kBandBg(), rnd);
+    if (g_menu_aventum) AventumTabGlow(dl, a, ImVec2(mf::kTabW, mf::kTabH), accentC, lit);
+    dl->AddRect(a, b, kTabBorder(), rnd);
     RenderFadedGradientLine(dl, ImVec2(a.x, b.y - 1.f), ImVec2(mf::kTabW, 1.f),
                             ImColor(accentC.Value.x, accentC.Value.y, accentC.Value.z, lit));
     ImFont* bf = BoldFont();
     const ImVec2 ts = bf->CalcTextSizeA(bf->FontSize, FLT_MAX, 0.f, t.name);
+    // aventum tab text: selected = accent, else 149, no hover
+    const ImColor idle = g_menu_aventum ? ImColor(ImGui::GetColorU32(ImGuiCol_TextDisabled)) : ImColor(1.f, 1.f, 1.f, hov.AnimationData->second);
     dl->AddText(bf, bf->FontSize, ImVec2(ImFloor(a.x + (mf::kTabW - ts.x) * 0.5f), ImFloor(a.y + (mf::kTabH - ts.y) * 0.5f)),
-                ImColor::Blend(ImColor(1.f, 1.f, 1.f, hov.AnimationData->second), accentC, lit), t.name);
+                ImColor::Blend(idle, accentC, lit), t.name);
 
     // ---- flyout: only this tab's own pages, only while selected (or closing) -------
     // botox: open Update(3, +-3) = 9/s; rows start 1px under the box, 17 tall, 18 pitch.
@@ -361,7 +372,11 @@ inline bool SidebarTab_Draw(const SidebarTab& t, int tabIdx, bool selected, int&
             ImGui::PopID();
             auto phov = ImAnimationHelper(phid, dt); phov.Update(2.f, pageHover ? 2.f : -2.f, 0.5f);
             auto psel = ImAnimationHelper(psid, dt); psel.Update(2.f, page == i ? 2.f : -2.f);
-            ImColor pc = ImColor::Blend(ImColor(1.f, 1.f, 1.f, phov.AnimationData->second), accentC, psel.AnimationData->second);
+            // aventum subtab bar: same 4 % glow, selected = accent, else 149
+            if (g_menu_aventum) AventumTabGlow(dl, pa, ImVec2(mf::kTabW, mf::kPageH), accentC, psel.AnimationData->second * open);
+            ImColor pc = ImColor::Blend(g_menu_aventum ? ImColor(ImGui::GetColorU32(ImGuiCol_TextDisabled))
+                                                       : ImColor(1.f, 1.f, 1.f, phov.AnimationData->second),
+                                        accentC, psel.AnimationData->second);
             pc.Value.w *= open;
             const ImVec2 pts = rf->CalcTextSizeA(rf->FontSize, FLT_MAX, 0.f, t.pages[i]);
             dl->AddText(rf, rf->FontSize, ImVec2(ImFloor(pa.x + (mf::kTabW - pts.x) * 0.5f), ImFloor(pa.y + (mf::kPageH - pts.y) * 0.5f)),

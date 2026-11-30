@@ -614,6 +614,7 @@ static const CfgEntry kEntries[] = {
     { "edgeSurfRange",     CfgEntry::FLOAT, &g_edgeSurfRange, 0 },
     { "edgeSurfReach",     CfgEntry::FLOAT, &g_edgeSurfReach, 0 },
     { "edgeSurfDelta",     CfgEntry::FLOAT, &g_edgeSurfDeltaStrafe, 0 },
+    { "edgeSurfAvoidLoss", CfgEntry::BOOL,  &g_edgeSurfAvoidLoss, 0 },
     { "edgeSurfAutoStrafe", CfgEntry::BOOL, &g_edgeSurfAutoStrafe, 0 },
     { "edgeSurfRamp",      CfgEntry::BOOL,  &g_edgeSurfRamp, 0 },
     { "edgeSurfWalkOff",   CfgEntry::BOOL,  &g_edgeSurfWalkOff, 0 },

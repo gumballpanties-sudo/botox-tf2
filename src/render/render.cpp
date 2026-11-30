@@ -1712,6 +1712,7 @@ static void BuildFontAtlas()
     // aventum.dll gui font slot 0 (every menu string): its embedded verdana = stock verdana.ttf (same checksum), 14 px,
     // ImFontConfig FontBuilderFlags 0x200 = Bitmap only. Bitmap matters here: nominal size request, not real-dim
     g_fontAventumVerdana14 = sys("verdana.ttf", 14.f, flagged(ImGuiFreeTypeBuilderFlags_Bitmap), cyr);
+    ImFont* const aventumOwn = g_fontAventumVerdana14;   // null = fell back to g_fontReg: never rescale that
     orElse(g_fontAventumVerdana14, g_fontReg);
 
     g_fontCumhacck35    = sys("verdanab.ttf", 35.f, mono);                   orElse(g_fontCumhacck35, g_fontBold);
@@ -1811,6 +1812,7 @@ static void BuildFontAtlas()
     HudFonts_Build();   // net graph face
 
     io.Fonts->Build();
+    FontDrawAtSize(aventumOwn, 12.f);   // aventum draws its gui text at 12 from the 14 px atlas (dpi.h)
     LuaPublishFontMetrics();
 }
 

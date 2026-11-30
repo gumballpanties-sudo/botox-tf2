@@ -128,6 +128,49 @@ void Menu_Movement_Indicators()
             ImGui::SliderInt("position##velocity graph", &g_vgPosition, 0, (int)screen.y);
         }, ImVec2(220.f, -1.f));
 
+    ImGui::Checkbox("jump units indicator", &g_unitsEnable);
+    if (g_unitsEnable)
+        ImGui::OptionPopup("jump units settings", [&]() {
+            ImGui::Combo("style##units indicator style", &g_unitsStyle, kIndStyleNames);
+
+            if (g_unitsStyle == IND_STYLE_SMOOTH || g_unitsStyle == IND_STYLE_KAMIBEBRA) {
+                ImGui::Combo("comes from##units indicator", &g_unitsSmoothOrigin, kSmoothOriginNames);
+                if (g_unitsSmoothOrigin != SMOOTH_ORIGIN_CENTER && (g_unitsStyle == IND_STYLE_SMOOTH || g_unitsSmoothOrigin != SMOOTH_ORIGIN_AUTO)) {
+                    ImGui::Checkbox("drive by##units indicator", &g_unitsSmoothDriveBy);
+                    ImGui::Checkbox("random angle##units indicator", &g_unitsSmoothRandomAngle);
+                    if (g_unitsSmoothRandomAngle)
+                        ImGui::SliderFloat("max angle##units indicator", &g_unitsSmoothAngle, 0.f, 90.f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+                    else
+                        ImGui::SliderFloat("angle##units indicator", &g_unitsSmoothAngle, -90.f, 90.f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+                }
+            }
+
+            if (g_unitsStyle == IND_STYLE_KAMIDERE)
+                ImGui::ColorRow("kami shadow color##units indicator", g_indKamiShadowColor);
+
+            ImGui::Checkbox("include vertical##units indicator", &g_unitsVertical);
+            ImGui::ColorRow("color##units indicator", g_unitsColor);
+            ImGui::Checkbox("shadow##units indicator", &g_unitsShadow);
+            if (g_unitsShadow)
+            {
+                ImGui::SliderFloat("shadow blur##units indicator", &g_unitsShadowBlur, 0.f, 20.f, "%.1f");
+                if (g_unitsStyle != IND_STYLE_KAMIDERE)
+                    ImGui::ColorRow("shadow color##units indicator", g_unitsShadowColor);
+                ImGui::SliderInt("shadow x##units indicator", &g_unitsShadowX, -10, 10, "%d px");
+                ImGui::SliderInt("shadow y##units indicator", &g_unitsShadowY, -10, 10, "%d px");
+            }
+
+            ImGui::Checkbox("outline##units indicator", &g_unitsOutline);
+            if (g_unitsOutline)
+            {
+                ImGui::ColorRow("outline color##units indicator", g_unitsOutlineColor);
+                ImGui::SliderInt("outline thickness##units indicator", &g_unitsOutlinePx, 1, 5, "%d px");
+            }
+            ImGui::SliderFloat("stay time##units indicator", &g_unitsStay, 0.5f, 10.f, "%.1f s");
+            ImGui::SliderFloat("scale##units indicator", &g_unitsScale, kIndScaleMin, 3.f, "%.2fx");
+            ImGui::SliderInt("position##units indicator", &g_unitsPadding, 0, (int)screen.y);
+        }, ImVec2(220.f, -1.f));
+
     ImGui::Checkbox("keybind indicators", &g_kiEnable);
     const bool labelColumn = g_kiCustomLabels;
     if (g_kiEnable)

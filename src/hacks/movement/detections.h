@@ -27,7 +27,8 @@ struct DetTick
     // esVeto = an edge surf pin this cmd or the last: never an edgebug / texturebug too
     bool  esPhys = false, esHeld = false, esVeto = false;
 };
-void Detections_Tick(const DetTick& t);
+// returns true = a performed eb / edge surf pin / pixel surf this cmd ( botox s_units_trick_tick: units void )
+bool Detections_Tick(const DetTick& t);
 
 // botox jump_stats: a clean landing prints "<label> | J: 245.12 units | ..." to chat.
 // Gate = g_jumpstats (globals.h). Fed every cmd's START state: this cmd's start is the end of the

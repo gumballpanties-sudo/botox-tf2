@@ -471,6 +471,10 @@ static bool ESurf_Online(void* pLocal, UserCmd_t* cmd, bool& pinned, bool& held)
         }
         return off(!armed ? "key" : "ground");
     }
+    /* rising = a new jump too ( botox 11-29 ): a grounded tick with a jump trick key never gets here ( texturebug.inl jump_ground ), the miss
+       marks piled up over bhops ( csgo log: the third jump's hk 2.78 sat hands off ) */
+    if (s_prePredVel.z > 0.f && !ramp_now)   // an uphill ramp ride carries the slope's vz, no jump
+        n_es::new_fall(s_mem);
     /* "auto strafe" mid-ride: your keys point off the ride, AutoStrafe flew this cmd ( pre-pred ). let go, keep the fall's memory */
     if (s_esurfSteerCmd == cmd->command_number) {
         static int s_steer_cmd = -1;
@@ -541,6 +545,25 @@ static bool ESurf_Online(void* pLocal, UserCmd_t* cmd, bool& pinned, bool& held)
     in.reach    = std::clamp(g_edgeSurfReach, 0.f, 32.f);
     in.turn     = std::clamp(g_edgeSurfDeltaStrafe, 0.f, 15.f);
     in.takeover = !key;
+    /* ramp slide keeps the old inputs ( no keys / avoid loss on the sheared world: untested there ) */
+    const n_es::in_t in_r = in;
+    in.avoid_loss = g_edgeSurfAvoidLoss && !in.takeover;
+    {
+        /* your keys before auto strafe rewrote the move ( botox m_user_*_move_raw ) */
+        const float a = DEG2RADF(cmd->viewangles.y);
+        in.wx = s_rawFwd * cosf(a) + s_rawSide * sinf(a);
+        in.wy = s_rawFwd * sinf(a) - s_rawSide * cosf(a);
+        /* WASD down on edge surf's own key ( never the eb takeover ): act W flies the move as it reached the probe block ( auto strafe in,
+           auto align not ) while its END keeps a plan */
+        in.keys = key && (s_rawFwd != 0.f || s_rawSide != 0.f);
+        if (in.keys) {
+            const float b  = DEG2RADF(s_esurfUserYaw);
+            const float ux = s_esurfUserFwd * cosf(b) + s_esurfUserSide * sinf(b), uy = s_esurfUserFwd * sinf(b) - s_esurfUserSide * cosf(b);
+            in.user.yaw  = atan2f(uy, ux) * n_es::k_rad;
+            in.user.wish = (std::min)(sqrtf(ux * ux + uy * uy), n_es::k_wish_max);
+            in.keys      = in.user.wish > 0.f;
+        }
+    }
     /* ramp slide: an owned ramp chain flies first ( its START is no flat pin ), else the flat core, then a fresh ramp read. your key
        only: an eb end is a flat pin */
     const int cn          = cmd->command_number;
@@ -555,7 +578,7 @@ static bool ESurf_Online(void* pLocal, UserCmd_t* cmd, bool& pinned, bool& held)
         s_esurfWalkHold = s_rawButtons & (IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);   // AutoStrafe: no steer off these
     }
     if (!r.own && ramp_chain) {
-        r    = n_esr::tick(w, s_slide, cn, in);
+        r    = n_esr::tick(w, s_slide, cn, in_r);
         ramp = r.own;
         w.reset();
     }
@@ -564,7 +587,7 @@ static bool ESurf_Online(void* pLocal, UserCmd_t* cmd, bool& pinned, bool& held)
         w.reset();
     }
     if (!r.own && ramp_on && !ramp_chain) {
-        r    = n_esr::tick(w, s_slide, cn, in);
+        r    = n_esr::tick(w, s_slide, cn, in_r);
         ramp = r.own;
         w.reset();
     }

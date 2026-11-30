@@ -740,6 +740,7 @@ bool  g_edgeSurf = false; int g_edgeSurfKey = 0; int g_edgeSurfMode = 1;
 float g_edgeSurfRange = 96.f;
 float g_edgeSurfReach = 6.f;
 float g_edgeSurfDeltaStrafe = 0.f;
+bool  g_edgeSurfAvoidLoss = false;   // botox m_edge_surf_avoid_loss
 bool  g_edgeSurfAutoStrafe = false;
 bool  g_edgeSurfWalkOff = false;   // walk off entry (edgesurf_walkoff.h): step off the ledge you stand on into a ride. NOT botox
 bool  g_edgeSurfRamp = true;   // ramp slide (edgesurf_ramp.h): the same ride on a walkable ramp's side lip. NOT botox

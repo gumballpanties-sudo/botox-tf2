@@ -680,9 +680,15 @@ add_executable(esurf_ramp_test tests/esurf_ramp_test.cpp)
 # Gate test for walk off entry (src/hacks/movement/edgesurf_walkoff.h): step off a ledge into an edge surf ride, model engine.
 # Build + run: cmake --build build --config Release --target esurf_walkoff_test && build\Release\esurf_walkoff_test.exe
 add_executable(esurf_walkoff_test tests/esurf_walkoff_test.cpp)
+# Gate test for edge surf act W (src/hacks/movement/edgesurf_core.h): your keys flown on guide ticks while the plan holds, model engine.
+# Build + run: cmake --build build --config Release --target esurf_keys_test && build\Release\esurf_keys_test.exe
+add_executable(esurf_keys_test tests/esurf_keys_test.cpp)
 # Gate test for the jumpstats core (src/hacks/movement/jumpstats_core.h): botox jump_stats types/gates.
 # Build + run: cmake --build build --config Release --target jumpstats_test && build\Release\jumpstats_test.exe
 add_executable(jumpstats_test tests/jumpstats_test.cpp)
+# Gate test for the jump units core (src/hacks/movement/units_core.h): every landing updates.
+# Build + run: cmake --build build --config Release --target units_test && build\Release\units_test.exe
+add_executable(units_test tests/units_test.cpp)
 # Gate test for ESP's ESP pure math (src/hacks/esp/esp_math.h): oof-arrow edge placement
 # + distance fade. No SDK deps, so no AIM_DIR flags needed.
 # Build + run: cmake --build build --config Release --target esp_math_test && build\Release\esp_math_test.exe

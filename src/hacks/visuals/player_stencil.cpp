@@ -129,6 +129,11 @@ namespace
 		return true;
 	}
 
+	// msaa composite of the player pass: stencil tests that pass off the body, disjoint, together all the player
+	// fills (player_stencil.h defaults) leave out (0 / 0x80, above 128, the model band)
+	constexpr PlayerStencilFill kPlayerOutside[] = { { D3DCMP_EQUAL, 0, 0, false, 0x7F }, { D3DCMP_LESS, 128, 0, false },
+		{ D3DCMP_EQUAL, kModelBandRef, 0, false, 0xF8 } };
+
 	bool Draw(IDirect3DDevice9* dev, IDirect3DSurface9* target, IDirect3DSurface9* depthStencil, const PlayerStencilSettings& st, int inst)
 	{
 		Targets& tg = s_t[inst];   // "tg": the function already uses `t` as a local "top" coordinate below
@@ -355,22 +360,47 @@ namespace
 				rect(0.f, 0.f, W, H);
 			}
 
+			// msaa: one colour a pixel x (1 - resolved cover) leaves edge pixels short and dims their body samples = a
+			// gap round the player. player pass (!st.model = the default fills, refs still in the stencil): test them
+			// per sample instead, mask zeroed so cover reads 0
+			const bool perSample = tg.msaaSurf && !st.model;
+			if (perSample)
+			{
+				dev->SetRenderTarget(0, tg.maskSurf);
+				dev->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(0, 0, 0, 0), 1.f, 0);
+			}
+
 			dev->SetRenderTarget(0, target);
 			dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
 			dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+			if (perSample)
+			{
+				dev->SetDepthStencilSurface(depthStencil);
+				dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
+			}
+			auto composite = [&] {
+				if (!perSample) { rect(vl, vt, vr, vb); return; }
+				for (const PlayerStencilFill& test : kPlayerOutside)
+				{
+					dev->SetRenderState(D3DRS_STENCILFUNC, test.func);
+					dev->SetRenderState(D3DRS_STENCILREF, test.ref);
+					dev->SetRenderState(D3DRS_STENCILMASK, test.mask);
+					rect(vl, vt, vr, vb);
+				}
+			};
 			if (st.glow)
 			{
 				dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
 				dev->SetPixelShader(s_ps[PS_GLOW]);
 				dev->SetTexture(0, tg.blurTex);
-				rect(vl, vt, vr, vb);
+				composite();
 				dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
 			}
 			if (st.outline)
 			{
 				dev->SetPixelShader(s_ps[PS_COLUMNS]);
 				dev->SetTexture(0, tg.distTex);
-				rect(vl, vt, vr, vb);
+				composite();
 			}
 		}
 

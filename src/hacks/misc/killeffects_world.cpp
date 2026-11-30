@@ -1155,6 +1155,11 @@ static void ClipBuild(ImDrawList* dl, const float (*m)[4])
                 g_clipDepth.resize(dl->VtxBuffer.Size, z);
                 for (int i = 0; i < n && first + 2 * i + 1 < dl->VtxBuffer.Size; ++i)
                     g_clipDepth[first + 2 * i] = g_clipDepth[first + 2 * i + 1] = pz[i];
+                // ring shapes ( flower ): hole point i = verts 2n + 2i ( + 1 ), at fraction rh / |unit i| of the centre -> point i ray
+                if (const float rh = n_particle_shape::hole(shape); rh > 0.f)
+                    for (int i = 0; i < n && first + 2 * n + 2 * i + 1 < dl->VtxBuffer.Size; ++i)
+                        g_clipDepth[first + 2 * n + 2 * i] = g_clipDepth[first + 2 * n + 2 * i + 1] =
+                            z + (pz[i] - z) * rh / std::sqrt(unit[i][0] * unit[i][0] + unit[i][1] * unit[i][1]);
             }
         }
         else if (shape) n_particle_shape::fill(dl, s, tip, d.spin, Col(col, d.alpha), shape);

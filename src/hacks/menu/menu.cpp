@@ -1784,6 +1784,8 @@ static void Page_MovementMain()
                 SliderF("lead range##esurfrange", &g_edgeSurfRange, 8.f, 512.f, "%.0f u");
                 // 0 = straight press into the wall, else air strafe toward it turning this many degrees a tick
                 SliderF("delta strafe##esurfdelta", &g_edgeSurfDeltaStrafe, 0.f, 15.f, "%.2f");
+                // a ledge that would turn / stop over half your speed is skipped unless you strafe into it
+                ImGui::Checkbox("avoid speed loss##esurfloss", &g_edgeSurfAvoidLoss);
                 // mid-ride only: movement keys pointing off the ride = edge surf lets go, auto strafe steers there (release = edge surf back)
                 ImGui::Checkbox("auto strafe##esurfas", &g_edgeSurfAutoStrafe);
                 // not botox: the same ride on the side lip of a walkable ramp (stair clips, ramp brushes). no friction, gravity speeds it up
@@ -4278,6 +4280,7 @@ static void MenuStyleApply(const MenuStyleRow& s)
     // null = font not loaded (system calibri missing): keep the verdana pair, chrome calls CalcTextSize on it
     if (ImFont* f = s.regFont ? s.regFont() : nullptr)   g_menuReg  = f;
     if (ImFont* f = s.boldFont ? s.boldFont() : nullptr) g_menuBold = f;
+    g_menu_aventum = s.aventum;
     // primordial scrollbar: track 34, thumb 41 / hover 61 / held accent, round ends
     if (s.primordial)
     {
@@ -4772,6 +4775,7 @@ void RenderMenu()
             ImGui::GetStyle() = m_saved;
             g_menuReg  = m_savedReg;
             g_menuBold = m_savedBold;
+            g_menu_aventum = false;
         }
     } styleScope;
 

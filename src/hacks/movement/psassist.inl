@@ -154,7 +154,7 @@ static int s_pfLips = 0;                     // lips found this scan (diag)
 static int s_pfLipI = 0;
 static constexpr float k_pfLipGap   = 0.001f;   // botox k_pf_gap_pj
 static constexpr float k_pfLipFloor = 1.f;      // botox k_pf_pj_floor
-static constexpr float k_pfLipRest  = 0.0325f;  // botox k_pf_gap_rest: where a hard push parks (log only)
+static constexpr float k_pfLipRest  = 0.0325f;  // botox k_pf_gap_rest: where a hard push parks (lip log + prop wall spot)
 
 // botox pf_pj_taken / pf_pj_add: of lips within 2u of each other only the LOWEST is kept, and a
 // lip out of the scanned band is not this scan's
@@ -697,9 +697,11 @@ static void PfScanChunk(void* pLocal, UserCmd_t* pCmd)
         }
 
         // feet origin at the AABB support distance for THIS column's normal; embed
-        // 0.022u INTO brush walls (DNA), sit 0.001u OFF displacements (triangle soup)
+        // 0.022u INTO brush walls (DNA), sit 0.001u OFF displacements (triangle soup), props
+        // (ignore props off) k_pfLipRest OFF: hull clip parks ~1/32 out, inside = startsolid / grounds on the prop top
         const float flSupport = fabsf(vMaxs.x) * fabsf(vN.x) + fabsf(vMaxs.y) * fabsf(vN.y);
-        const float flGap = flSupport + (bDispWall ? 0.001f : -0.022f);
+        const bool bPropWall = bReacquired && !bDispWall && MV_TraceIsProp(wallTrace);
+        const float flGap = flSupport + (bDispWall ? 0.001f : bPropWall ? k_pfLipRest : -0.022f);
         const Vec3 vTestOrigin = Vec3(vWallXY.x, vWallXY.y, flZ) + vN * flGap;
 
         // ---- IS THIS SPOT ANYWHERE A PLAYER COULD EVER BE? -----------------------------------

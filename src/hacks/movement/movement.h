@@ -220,6 +220,9 @@ struct MvInd_t
     float curtime = 0.f;
     int   wjSeq = 0;       // fake wall jump count: a change = takeoff at wjSpeed
     float wjSpeed = 0.f;
+    // jump units indicator ( units_core.h ): last landing, unitsMs = GetTickCount64 at it ( 0 = none yet )
+    float unitsVal = 0.f, unitsVert = 0.f;
+    unsigned long long unitsMs = 0;
     // raw input, for the keystroke indicator (movement extras). Same publish point, same safety:
     // a torn read is one stale frame of a display-only overlay.
     int   buttons = 0;

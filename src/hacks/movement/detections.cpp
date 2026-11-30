@@ -97,8 +97,9 @@ static void PrintEb(int chain, bool keep)
     Line(ev, prefix);
 }
 
-void Detections_Tick(const DetTick& t)
+bool Detections_Tick(const DetTick& t)
 {
+    bool trick = false;
     static DetEb eb;
     static int chain = 0, groundTicks = 0;
     static int tbOff = 1 << 30, asOff = 1 << 30, psOff = 1 << 30, wcOff = 1 << 30;
@@ -125,6 +126,7 @@ void Detections_Tick(const DetTick& t)
     if (DetEbStep(eb, st, g, t.tb || t.esVeto, t.ps))
     {
         ++chain;
+        trick = true;
         if (!g_detectionStackEb) PrintEb(chain, chain > 1);
         Healthshot_Trigger(1);                 // botox on_healthshot( 1 ) + points_on_trick
         Points_OnTrick(PTS_EDGE_BUG);
@@ -138,7 +140,9 @@ void Detections_Tick(const DetTick& t)
     };
     if (det(t.tb, tbOff, PTS_TEXTURE_BUG)) Print(DET_TB, "texturebugged");
     if (det(t.as, asOff, PTS_AIR_STUCK)) Print(DET_AS, "airstucked");
-    if (det(t.ps && !t.as && !t.tb && !t.esVeto, psOff, PTS_PIXEL_SURF)) { Print(DET_PS, "pixelsurfed"); Healthshot_Trigger(2); }
+    const bool psPhys = t.ps && !t.as && !t.tb && !t.esVeto;
+    if (psPhys || t.esPhys) trick = true;
+    if (det(psPhys, psOff, PTS_PIXEL_SURF)) { Print(DET_PS, "pixelsurfed"); Healthshot_Trigger(2); }
     if (DetFresh(t.wc, wcOff)) { Print(DET_WC, "wallclimbed"); Points_OnTrick(PTS_WALL_CLIMB); }
     // botox es_phys: 125 + "edgesurfed" on the catch, 25 a ride tick while it keeps pinning
     static DetEs es;
@@ -154,4 +158,5 @@ void Detections_Tick(const DetTick& t)
     // botox jump bug / head ceiling points (fireman needs a ladder, TF2 has none)
     if (prevOk && prevVz < 0.f && st.air && t.vz > 250.f) Points_OnTrick(PTS_JUMP_BUG);
     if (prevOk && prevVz > g * 2.f + 1.f && st.air && fabsf(t.vz + g) < 1.f) Points_OnTrick(PTS_HEAD_CEILING);
+    return trick;
 }

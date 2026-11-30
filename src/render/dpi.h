@@ -18,6 +18,25 @@ void  Dpi_BeforeRender();        // after ImGui::EndFrame, before ImGui::Render 
 void  Dpi_ScaleDrawData(ImDrawData* dd);   // after ImGui::Render
 void  Dpi_DropFonts();           // main atlas rebuilt / device dropped: twins point at freed fonts or a dead texture
 
+// aventum.dll text object (ctor +0x2b3c0 stores size = 6 * 2) draws every gui string at 12 px from its 14 px atlas font:
+// bake the scale into glyph quads + metrics so every FontSize / CalcTextSize caller matches. Once per fresh atlas
+// (FontSize == size = done). Render thread, after the atlas Build, before the font draws.
+inline void FontDrawAtSize(ImFont* font, float size)
+{
+    if (!font || font->FontSize <= 0.f || font->FontSize == size) return;
+    const float k = size / font->FontSize;
+    for (ImFontGlyph& g : font->Glyphs)
+    {
+        g.X0 *= k; g.Y0 *= k; g.X1 *= k; g.Y1 *= k;
+        g.AdvanceX *= k;
+    }
+    font->FontSize = size;
+    font->Ascent *= k;
+    font->Descent *= k;
+    font->EllipsisChar = font->ConfigDataCount > 0 ? font->ConfigData[0].EllipsisChar : (ImWchar)-1;   // re-pick 3 dots, not 1
+    font->BuildLookupTable();
+}
+
 float  Dpi_Scale();              // 1 = off
 float  Dpi_PanelScale();         // Dpi_Scale() with "dpi scale panels", else 1
 ImVec2 Dpi_ScreenMouse();        // the real mouse, screen px

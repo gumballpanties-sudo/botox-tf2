@@ -2101,7 +2101,7 @@ struct speed_pair_state_t {
     speed_kamibebra_t m_kamibebra;
 };
 
-static speed_pair_state_t s_velocity_pair;
+static speed_pair_state_t s_velocity_pair, s_units_pair;
 
 static void kami_touch(speed_kami_t& k)
 {
@@ -2147,6 +2147,9 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
     const float W  = screen_w();
     const float H  = screen_h();
 
+    // empty main = pre is the only label (units), lay it out stacked at y
+    const bool solo = main_text.empty();
+
     if (style != IND_STYLE_SMOOTH)
         st.m_smooth = {};
     const bool mito = style == IND_STYLE_MITOSIS || style == IND_STYLE_SQUASH;
@@ -2188,7 +2191,7 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
 
         const bool   stacked   = opts.m_pre_layout == PRE_LAYOUT_ABOVE || opts.m_pre_layout == PRE_LAYOUT_BELOW;
         const float  spacing   = 5.f * s;
-        const ImVec2 main_size = font->CalcTextSizeA(fs, FLT_MAX, 0.f, main_text.c_str());
+        const ImVec2 main_size = solo ? ImVec2(0.f, 0.f) : font->CalcTextSizeA(fs, FLT_MAX, 0.f, main_text.c_str());
         const ImVec2 pre_size  = k.m_has_pre ? pfont->CalcTextSizeA(pfs, FLT_MAX, 0.f, k.m_pre.c_str()) : ImVec2(0.f, 0.f);
 
         const float target_x = k.m_has_pre && !k.m_pre_removing && !stacked ? (W - (main_size.x + std::round(spacing) + pre_size.x)) * 0.5f
@@ -2200,7 +2203,8 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
         const bool center = opts.m_smooth_origin == SMOOTH_ORIGIN_CENTER;
         k.m_x             = rido_lerp(k.m_x, target_x, center ? k_smooth_center : 8.5f, dt);
 
-        kamibebra_shadowed(font, fs, s, k.m_x + 0.2f * s, y, main_text, color, shadow, shadow_alpha);
+        if (!solo)
+            kamibebra_shadowed(font, fs, s, k.m_x + 0.2f * s, y, main_text, color, shadow, shadow_alpha);
 
         if (k.m_has_pre) {
             k.m_pre_opacity = rido_lerp(k.m_pre_opacity, k.m_pre_removing ? 0.f : 1.f, center ? k_smooth_center : 16.f * (k.m_pre_removing ? 1.6f : 1.f), dt);
@@ -2224,7 +2228,7 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
             }
 
             // auto = fade in place; center = out from behind the number, back in; a side = slide in from there, back out the same way
-            const ImVec2 mid_off(std::round((W - pre_size.x) * 0.5f) - k.m_pre_x, stacked ? std::round(y + (main_size.y - pre_size.y) * 0.5f) - pre_y : 0.f);
+            const ImVec2 mid_off(std::round((W - pre_size.x) * 0.5f) - k.m_pre_x, stacked && !solo ? std::round(y + (main_size.y - pre_size.y) * 0.5f) - pre_y : 0.f);
             if (k.m_pre_fresh) {
                 k.m_pre_fresh = false;
                 k.m_pre_slide = center ? mid_off : ImVec2(0.f, 0.f);
@@ -2256,7 +2260,7 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
 
     const bool        stacked   = opts.m_pre_layout == PRE_LAYOUT_ABOVE || opts.m_pre_layout == PRE_LAYOUT_BELOW;
     const std::string pre_text  = stacked ? pre_value : " " + pre_value;
-    const ImVec2      main_size = font->CalcTextSizeA(fs, FLT_MAX, 0.f, main_text.c_str());
+    const ImVec2      main_size = solo ? ImVec2(0.f, 0.f) : font->CalcTextSizeA(fs, FLT_MAX, 0.f, main_text.c_str());
     const ImVec2      pre_size  = pfont->CalcTextSizeA(pfs, FLT_MAX, 0.f, pre_text.c_str());
 
     float pre_y = opts.m_pre_layout == PRE_LAYOUT_ABOVE ? y - pre_size.y : y + main_size.y;
@@ -2269,6 +2273,8 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
     const auto with_a = [](const ImVec4& c, const float a) { return ImVec4(c.x, c.y, c.z, c.w * a); };
 
     const auto push = [&](const bool pre, const ImVec2& position, const std::string& text, const ImVec4& text_color, const float text_shadow_alpha) {
+        if (text.empty())
+            return;
         push_label(pre ? pfont : font, pre ? pfs : fs, position, text, u32(text_color), shadow_u32(shadow.m_color, text_shadow_alpha), shadow);
     };
 
@@ -2300,7 +2306,7 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
 
         // center: pre comes out from behind the number (screen middle), goes back in
         const bool   center = opts.m_smooth_origin == SMOOTH_ORIGIN_CENTER;
-        const ImVec2 mid(pre_centre_x, stacked ? std::round(y + (main_size.y - pre_size.y) * 0.5f) : pre_y);
+        const ImVec2 mid(pre_centre_x, stacked && !solo ? std::round(y + (main_size.y - pre_size.y) * 0.5f) : pre_y);
         const auto  pre_dir = [&]() { return slide_dir(opts.m_smooth_origin, SMOOTH_ORIGIN_RIGHT, opts.m_smooth_random ? p.m_angle : opts.m_smooth_angle); };
         slide_dir_t dir     = pre_dir();
         const float drop    = (dir.m_side == SMOOTH_ORIGIN_TOP ? -k_smooth_spawn_drop : k_smooth_spawn_drop) * (H > 0.f ? H / 1080.f : 1.f);
@@ -2391,7 +2397,8 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
         const bool pre_first = opts.m_pre_layout == PRE_LAYOUT_ABOVE;
         if (pre_on && pre_first)
             mito_add_ent(f, pre_value.c_str(), col, shade_col, color.x, color.y, color.z, st.m_show, st.m_slot, pfont, pfs, ring_col);
-        mito_add_ent(f, main_text.c_str(), col, shade_col, color.x, color.y, color.z, 1.f, 1.f, nullptr, 0.f, ring_col);
+        if (!solo)
+            mito_add_ent(f, main_text.c_str(), col, shade_col, color.x, color.y, color.z, 1.f, 1.f, nullptr, 0.f, ring_col);
         if (pre_on && !pre_first)
             mito_add_ent(f, pre_value.c_str(), col, shade_col, color.x, color.y, color.z, st.m_show, st.m_slot, pfont, pfs, ring_col);
 
@@ -2402,7 +2409,7 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
         } else {
             for (int i = 0; i < f.m_n; ++i) {
                 mito_ent_t& e   = f.m_ents[i];
-                const bool  pre = pre_on && i == (pre_first ? 0 : 1);
+                const bool  pre = pre_on && i == (pre_first || solo ? 0 : 1);
                 const float ey  = !pre ? y : pre_first ? y - e.m_size.y * e.m_anim : y + main_size.y * e.m_anim;
                 e.m_pos = ImVec2(std::floor((W - e.m_size.x) * 0.5f), std::floor(ey));
             }
@@ -2451,12 +2458,14 @@ static void speed_pair(speed_pair_state_t& st, const int style, const char* anim
             const float age = real - g.m_born;
             ease(g.m_x, k.m_x);
             ease(g.m_pre_x, k.m_pre_x);
-            kami_ghost_draw(font, fs, g.m_main, ImVec2(std::round(g.m_x) + 1.f, y + 1.f), age, rise);
+            if (!g.m_main.empty())
+                kami_ghost_draw(font, fs, g.m_main, ImVec2(std::round(g.m_x) + 1.f, y + 1.f), age, rise);
             if (!g.m_pre.empty())
                 kami_ghost_draw(pfont, pfs, g.m_pre, ImVec2(std::round(g.m_pre_x) + 1.f, pre_y + 1.f), age, rise);
         }
 
-        push_label(font, fs, ImVec2(std::round(k.m_x), y), main_text, u32(color), tint_at(shadow_alpha), shadow);
+        if (!solo)
+            push_label(font, fs, ImVec2(std::round(k.m_x), y), main_text, u32(color), tint_at(shadow_alpha), shadow);
         if (pre_on)
             push_label(pfont, pfs, ImVec2(std::round(k.m_pre_x), pre_y), pre_text, u32(with_a(color, k.m_pre_a)), tint_at(shadow_alpha * k.m_pre_a),
                        shadow);
@@ -2726,6 +2735,34 @@ static void velocity_graph(const MvInd_t& s, const bool on_ground, const bool al
     }
 }
 
+// botox units ( grimv5 units indicator ): last landing, shown while the menu is open, for placing.
+// the label rides speed_pair's pre slot ( empty main ), so it comes and goes in the same styles as the speed pre
+static void units(const MvInd_t& s)
+{
+    const bool show = g_showMenu || (s.unitsMs && (float)(GetTickCount64() - s.unitsMs) / 1000.f < g_unitsStay);
+
+    char text[64];
+    if (g_unitsVertical && std::fabs(s.unitsVert) >= 1.f)
+        std::snprintf(text, sizeof(text), "%.0f Units (%+.0f Vert)", s.unitsVal, s.unitsVert);
+    else
+        std::snprintf(text, sizeof(text), "%.0f Units", s.unitsVal);
+
+    // new value or new show = the "take off" kamibebra / kamidere key on
+    static std::string s_last_text;
+    static bool        s_was_show = false;
+    const bool         fresh      = show && (!s_was_show || s_last_text != text);
+    s_was_show = show;
+    if (show)
+        s_last_text = text;
+
+    speed_pair(s_units_pair, g_unitsStyle, "units_label", std::string(), s_last_text,
+               ImVec4(g_unitsColor[0], g_unitsColor[1], g_unitsColor[2], g_unitsColor[3]), 1.f, screen_h() - (float)g_unitsPadding, show,
+               shadow_opts_of(g_unitsShadow, g_unitsShadowBlur, g_unitsShadowColor, g_unitsOutline, g_unitsOutlineColor, g_unitsOutlinePx, g_unitsShadowX,
+                              g_unitsShadowY),
+               g_unitsScale, { PRE_LAYOUT_BELOW, 1.f, PRE_ALIGN_BOTTOM, fresh, false, g_unitsSmoothOrigin, g_unitsSmoothAngle, g_unitsSmoothRandomAngle,
+                               g_unitsSmoothDriveBy });
+}
+
 // botox on_paint_traverse (movement half). No live cmd in the last 250 ms = dead / not in game:
 // botox's g_ctx.m_local / is_alive gates
 void RenderIndicators()
@@ -2740,6 +2777,9 @@ void RenderIndicators()
         velocity(s, on_ground);
 
     velocity_graph(s, on_ground, alive);
+
+    if (alive && g_unitsEnable)
+        units(s);
 
     if (alive && g_kiEnable)
         keybind_indicators(s);

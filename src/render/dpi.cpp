@@ -202,7 +202,12 @@ static bool BuildSet(TwinSet& set, const TwinRequest& req)
         }
         if (!set.fonts[i]) return false;
     }
-    return atlas->Build();
+    if (!atlas->Build()) return false;
+    // base drawn under its baked size (FontDrawAtSize): twin follows, so twin / base stays = scale (RenderText snap grid)
+    for (int i = 0; i < set.count; ++i)
+        if (set.bases[i]->ConfigDataCount > 0 && set.bases[i]->FontSize != set.bases[i]->ConfigData[0].SizePixels)
+            FontDrawAtSize(set.fonts[i], set.bases[i]->FontSize * s);
+    return true;
 }
 
 // 4096 x 4096: a 30 px font at 200 % alone is ~5.5 m px

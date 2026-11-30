@@ -102,6 +102,27 @@ inline float g_vgTextColor[4] = { 1.f, 1.f, 1.f, 1.f };
 inline float g_vgTextScale   = 0.75f;
 inline bool  g_vgTextShadow  = true;
 
+// ---- jump units indicator ( grimv5 ) --------------------------------------------------------
+inline bool  g_unitsEnable    = false;
+inline bool  g_unitsVertical  = false;   // adds "(+28 Vert)"
+inline float g_unitsColor[4]  = { 180 / 255.f, 130 / 255.f, 1.f, 1.f };
+inline bool  g_unitsShadow    = true;
+inline float g_unitsScale     = 1.f;
+inline int   g_unitsPadding   = 95;
+inline float g_unitsStay      = 3.f;     // seconds shown, then the style's out anim
+inline int   g_unitsStyle     = 0;
+inline int   g_unitsSmoothOrigin = 0;
+inline float g_unitsSmoothAngle  = 0.f;
+inline bool  g_unitsSmoothRandomAngle = false;
+inline bool  g_unitsSmoothDriveBy = false;
+inline float g_unitsShadowBlur   = 0.f;
+inline float g_unitsShadowColor[4] = { 0.f, 0.f, 0.f, 1.f };
+inline int   g_unitsShadowX      = 1;
+inline int   g_unitsShadowY      = 1;
+inline bool  g_unitsOutline      = false;
+inline float g_unitsOutlineColor[4] = { 0.f, 0.f, 0.f, 1.f };
+inline int   g_unitsOutlinePx    = 1;
+
 // ---- keybind indicators ---------------------------------------------------------------------
 inline bool  g_kiEnable       = false;
 inline int   g_kiStyle        = 0;

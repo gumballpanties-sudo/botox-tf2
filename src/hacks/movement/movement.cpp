@@ -15,6 +15,7 @@
 #include "movement_ex_pure.h" // pure decisions (hsw/delay hop/lj adaptive cancel), gate-tested
 #include "movement_edge_pure.h" // pure decisions (edge skip duck gate, blockbot wish/sign), gate-tested
 #include "detections.h"   // botox chat detections, fed the cmd start state at the publish point
+#include "units_core.h"   // jump units indicator tracker (pure, gate-tested)
 #include "../hud/points.h" // g_esFired: edge skip's lip landing, the keybind indicator particle count
 #include <mutex>
 #include <atomic>
@@ -965,6 +966,8 @@ static bool s_rawJumpHeld = false;   // real IN_JUMP before AutoJump strips it
 // The route calculator's live recorder needs the second question and nothing else does.
 static int  s_rawButtons = 0;
 static float s_rawFwd = 0.f, s_rawSide = 0.f;   // botox m_user_*_move_raw: the keys before any feature (wall climb's "you leave")
+// edge surf act W: the move as it reached the probe block ( auto strafe in, auto align not ) = botox g_texturebug.m_input_*
+static float s_esurfUserFwd = 0.f, s_esurfUserSide = 0.f, s_esurfUserYaw = 0.f;
 // IN_JUMP of the cmd we actually SENT last tick = the engine's m_nOldButtons bit, mirrored.
 // CheckJumpButton refuses a jump while that bit is set (tf_gamemovement.cpp:1235) and ONLY a
 // jumpless cmd clears it (gamemovement.cpp:1441), so this is the one honest answer to "will
@@ -3043,6 +3046,7 @@ static void Movement_RunImpl(UserCmd_t* pCmd)
             if (s_psShouldSurf)        pCmd->buttons |= IN_DUCK;
             else if (s_psShouldUnduck) pCmd->buttons &= ~IN_DUCK;
             PsSurfFixTick(pLocal, pCmd);   // hold duck a couple ticks into a fresh ride
+            s_esurfUserFwd = pCmd->forwardmove; s_esurfUserSide = pCmd->sidemove; s_esurfUserYaw = pCmd->viewangles.y;
             AutoAlign(pLocal, pCmd);
             s_wcPreTbFwd = pCmd->forwardmove; s_wcPreTbSide = pCmd->sidemove; s_wcPreTbButtons = pCmd->buttons;
             s_tbAlignDead = false;
@@ -3214,7 +3218,6 @@ static void Movement_RunImpl(UserCmd_t* pCmd)
         s.buttons  = pCmd->buttons;
         s.mouseDx  = pCmd->mousedx;
         s.mouseDy  = pCmd->mousedy;
-        s_mvInd    = s;
 
         // botox run_detections: cmd START state (pre-pred), hit flags final here
         DetTick d;
@@ -3233,7 +3236,22 @@ static void Movement_RunImpl(UserCmd_t* pCmd)
         // veto = an edge surf PIN (this cmd: tb's hit on an owned cmd, or the last cmd's), never a mere owned tick: the eb end
         // edge surf takes over ( U lift / H / E ) still prints edgebugged first, as botox ( m_texture_bug_now = m_hit )
         d.esVeto = (s_esurfActive && s_textureBugHit) || s_esurfPinPrev;
-        Detections_Tick(d);
+        const bool detTrick = Detections_Tick(d);
+
+        {
+            // botox units_track ( after run_detections ): cmd START state, a jump holding a performed eb / edge surf / pixel surf is void
+            static UnitsTrack s_units;
+            static float s_unitsVal = 0.f, s_unitsVert = 0.f;
+            static unsigned long long s_unitsMs = 0;
+            UnitsFrame uf;
+            uf.ground = d.onGround;
+            uf.walk   = d.walk;
+            uf.trick  = detTrick;
+            uf.x = s_prePredOrigin.x; uf.y = s_prePredOrigin.y; uf.z = s_prePredOrigin.z;
+            if (s_units.Step(uf, s_unitsVal, s_unitsVert)) s_unitsMs = s.ms;
+            s.unitsVal = s_unitsVal; s.unitsVert = s_unitsVert; s.unitsMs = s_unitsMs;
+        }
+        s_mvInd    = s;
 
         // botox jump_stats: same cmd start state; trick flags = botox get_trick_states set
         JsFrame jf;
