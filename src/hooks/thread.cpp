@@ -4,6 +4,8 @@
 #include "../hacks/visuals/chams_api.h"   // h_ForcedMaterialOverride (glow)
 #include "../render/render.h"
 #include "../hacks/hud/killfeed.h"
+#include "../hacks/hud/killfeed_custom.h"   // KillfeedCustom_Restore at eject
+#include "../hacks/hud/gif_tex.h"           // GifTex_ReleaseAll at eject
 #include "../hacks/menu/config.h"
 #include "../hacks/movement/movement.h"
 #include "../hacks/hud/crosshair.h"
@@ -591,6 +593,7 @@ static void MainThread()
     WorldFx3_Release();    // ragdoll m_vecForce proxy, r_3dsky / viewmodel_fov, material colours back
     NetSettings_Shutdown();// net cvars back at the player's own value
     Crosshair_Restore();   // hand "crosshair" back at the player's value
+    KillfeedCustom_Restore();   // custom killfeed: hud_deathnotice_time back
     FakeMove_Restore();    // sv_wallbug back (listen server keeps cvars across maps)
     // sv_skyname needs nothing here -- h_R_DrawSkyBox restores it inside every draw, and the
     // hook drain above guarantees the last one finished.
@@ -643,6 +646,7 @@ static void MainThread()
         EspPreview::DropTexture();   // held RT refs: a leaked DEFAULT-pool ref fails the next Reset
         RearMirror_DropTexture();
         ClassIcons_ReleaseAll();  // esp class icons, DEFAULT pool
+        GifTex_ReleaseAll();      // gif / killfeed sheet textures, DEFAULT pool (Reset already did this, eject did not)
         Render_FlushDeferred();   // textures still waiting out a frame (render.cpp graveyard)
         ImGui_ImplDX9_Shutdown();
         ImGui_ImplWin32_Shutdown();

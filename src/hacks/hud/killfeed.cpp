@@ -1,4 +1,5 @@
 #include "killfeed.h"
+#include "killfeed_custom.h"         // KillfeedCustom_OnEvent
 #include "../visuals/skins.h"
 #include "../visuals/hats.h"       // Hats_OnGameEvent: spawn / resupply snapshot
 #include "../misc/game_events.h"   // hit marker/sound, death particles, score popup -- piggyback, no new hook
@@ -82,6 +83,7 @@ bool __fastcall h_FireEvent(void* thisptr, void* pEvent, bool bDontBroadcast)
     GameEvents_Dispatch(pEvent);
     Names_OnGameEvent(pEvent);   // custom names: on-kill cycle
     void KillfeedCsgo_OnEvent(void*); KillfeedCsgo_OnEvent(pEvent);   // csgo killfeed (aim/visuals/killfeed_csgo.cpp); after Skins: reskin icon
+    KillfeedCustom_OnEvent(pEvent);   // custom killfeed (killfeed_custom.cpp); after Skins: reskin icon
     if (pEvent && !g_eject) g_lua.on_event(pEvent);   // lua game_event + named event callbacks
     return h_FireEvent_impl(thisptr, pEvent, bDontBroadcast);
 }

@@ -15,3 +15,4 @@
 #include "vars_weaponsel.h"
 #include "vars_teamcounter.h"
 #include "vars_web.h"
+#include "vars_killfeed.h"

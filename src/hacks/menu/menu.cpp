@@ -8,6 +8,7 @@
 #include "../screen/colorcorrect.h"
 #include "../hud/crosshair.h"   // Crosshair_BlendCombo
 #include "../hud/hud_extra.h"   // fonts tab net graph page reset
+#include "../hud/killfeed_custom.h"   // fonts tab custom killfeed page reset
 #include "../hud/radar_snap.h"  // csgo radar: overview source / bake status line
 #include "../hud/multihud.h"    // visuals > hud "multihud" combo
 #include "../hud/multihud_pure.h"
@@ -1444,6 +1445,153 @@ static void Page_VisualsScreen()
         ImGui::Checkbox("hide scope charge meter", &g_scChargeHide);
         ImGui::Checkbox("static amby crosshair", &g_staticAmbyCrosshair);
         ImGui::Checkbox("csgo killfeed", &g_killfeedCsgo);
+        // fpsoverlay custom killfeed (hud/killfeed_custom.cpp): hides the stock feed, "only your killfeed" applies. Font = fonts tab.
+        ImGui::Checkbox("custom killfeed", &g_customKillfeedEnable);
+        if (g_customKillfeedEnable)
+            ImGui::OptionPopup("custom killfeed settings", []() {
+                constexpr ImGuiSliderFlags kC = ImGuiSliderFlags_AlwaysClamp;
+                static int s_page = 0;   // fpsoverlay's sections, one at a time: the whole list is taller than the screen
+                ImGui::Combo("page##kfc", &s_page, "layout\0" "style\0" "effects\0" "text\0" "icons\0" "animation\0");
+                switch (s_page)
+                {
+                case 0:
+                    ImGui::SliderFloat("notice duration##kfc", &g_deathNoticeTime, 1.f, 60.f, "%.1f s", kC);
+                    ImGui::Combo("origin##kfc", &g_kfOrigin, "left\0" "right\0" "center\0");
+                    ImGui::SliderFloat("offset x##kfc", &g_kfOffsetX, -500.f, 500.f, "%.0f px", kC);
+                    ImGui::SliderFloat("offset y##kfc", &g_kfOffsetY, 0.f, 500.f, "%.0f px", kC);
+                    ImGui::SliderInt("max entries##kfc", &g_kfMaxEntries, 1, 8, "%d", kC);
+                    ImGui::SliderFloat("row gap##kfc", &g_kfEntryPadY, 0.f, 20.f, "%.0f px", kC);
+                    ImGui::SliderFloat("side padding##kfc", &g_kfPadX, 0.f, 40.f, "%.0f px", kC);
+                    ImGui::SliderFloat("row height##kfc", &g_kfMinHeight, 0.f, 80.f, g_kfMinHeight > 0.f ? "%.0f px" : "auto", kC);
+                    ImGui::Checkbox("oldest on top##kfc", &g_kfGrowDown);
+                    ImGui::Checkbox("live name cycle##kfc", &g_kfNameLive);
+                    break;
+                case 1:
+                {
+                    ImGui::ColorRow("background##kfc", g_kfBgColor);
+                    ImGui::ColorRow("text##kfc", g_kfTextColor);
+                    ImGui::ColorRow("red team##kfc", g_kfRedColor);
+                    ImGui::ColorRow("blu team##kfc", g_kfBluColor);
+                    ImGui::SliderFloat("rounding##kfc", &g_kfBgRounding, 0.f, 20.f, "%.1f", kC);
+                    if (g_kfBgRounding > 0.f)
+                    {
+                        static const char* const kCorners[] = { "top left", "top right", "bottom left", "bottom right" };
+                        ImGui::MultiCombo("rounded corners##kfc", &g_kfBgCornerFlags, kCorners, 4);   // none = all
+                    }
+                    ImGui::SliderInt("outline layers##kfc", &g_kfOutlineLayerCount, 0, kKfOutlineMax, "%d", kC);
+                    static const char* const kSides[] = { "top", "right", "bottom", "left" };
+                    for (int i = 0; i < g_kfOutlineLayerCount && i < kKfOutlineMax; ++i)
+                    {
+                        ImGui::PushID(i);
+                        char lbl[32];
+                        snprintf(lbl, sizeof(lbl), "layer %d##kfcol", i + 1);
+                        ImGui::Checkbox(lbl, &g_kfOlEnable[i]);
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfcolcolor", g_kfOlColor[i]);
+                        if (g_kfOlEnable[i])
+                        {
+                            ImGui::SliderFloat("thickness##kfcol", &g_kfOlThick[i], 0.5f, 10.f, "%.1f px", kC);
+                            ImGui::SliderFloat("blur##kfcol", &g_kfOlBlur[i], 0.f, 20.f, "%.1f px", kC);
+                            ImGui::MultiCombo("sides##kfcol", &g_kfOlSides[i], kSides, 4);   // none = all
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::Checkbox("box shadow##kfc", &g_kfBoxShadow);
+                    if (g_kfBoxShadow)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc shadow color", g_kfBoxShadowColor);
+                        ImGui::SliderFloat("shadow x##kfc", &g_kfBoxShadowOffX, -20.f, 20.f, "%.1f px", kC);
+                        ImGui::SliderFloat("shadow y##kfc", &g_kfBoxShadowOffY, -20.f, 20.f, "%.1f px", kC);
+                        ImGui::SliderFloat("shadow blur##kfc", &g_kfBoxShadowBlur, 0.f, 40.f, "%.1f px", kC);
+                    }
+                    break;
+                }
+                case 2:
+                    ImGui::Checkbox("blob gradient##kfc", &g_kfBlobEnable);
+                    if (g_kfBlobEnable)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc blob color", g_kfBlobColor, ImGuiColorEditFlags_NoAlpha);
+                        ImGui::SliderFloat("blob alpha##kfc", &g_kfBlobAlpha, 0.f, 1.f, "%.2f", kC);
+                        ImGui::SliderFloat("blob size##kfc", &g_kfBlobSize, 0.1f, 2.f, "%.2f", kC);
+                        ImGui::SliderFloat("blob speed##kfc", &g_kfBlobSpeed, 0.1f, 5.f, "%.2f", kC);
+                    }
+                    ImGui::Checkbox("precipitation##kfc", &g_kfPrecipEnable);
+                    if (g_kfPrecipEnable)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc precip color", g_kfPrecipColor);
+                        ImGui::Combo("type##kfc precip", &g_kfPrecipMode, "rain\0" "snow\0");
+                        ImGui::SliderInt("count##kfc precip", &g_kfPrecipCount, 1, 200, "%d", kC);
+                        ImGui::SliderFloat("speed##kfc precip", &g_kfPrecipSpeed, 0.1f, 5.f, "%.2f", kC);
+                        ImGui::SliderFloat("size##kfc precip", &g_kfPrecipSize, 0.1f, 5.f, "%.2f", kC);
+                        ImGui::SliderFloat("wind##kfc precip", &g_kfPrecipWind, -1.f, 1.f, "%.2f", kC);
+                    }
+                    ImGui::Checkbox("kill glow##kfc", &g_kfKillGlowEnable);
+                    if (g_kfKillGlowEnable)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc glow color", g_kfKillGlowColor);
+                        ImGui::SliderFloat("glow duration##kfc", &g_kfKillGlowDuration, 0.2f, 5.f, "%.1f s", kC);
+                        ImGui::SliderFloat("glow spread##kfc", &g_kfKillGlowSpread, 1.f, 60.f, "%.0f px", kC);
+                    }
+                    break;
+                case 3:
+                    ImGui::TextDisabled("face + size: fonts tab > custom killfeed");
+                    ImGui::Checkbox("drop shadow##kfc", &g_kfTextDropShadow);
+                    if (g_kfTextDropShadow)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc text shadow color", g_kfTextDropShadowColor);
+                        ImGui::SliderFloat("text shadow x##kfc", &g_kfTextDropShadowOffX, -20.f, 20.f, "%.1f px", kC);
+                        ImGui::SliderFloat("text shadow y##kfc", &g_kfTextDropShadowOffY, -20.f, 20.f, "%.1f px", kC);
+                        ImGui::Checkbox("soft shadow##kfc", &g_kfTextDropShadowBlur);
+                    }
+                    ImGui::Checkbox("text outline##kfc", &g_kfTextOutline);
+                    if (g_kfTextOutline)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc text outline color", g_kfTextOutlineColor);
+                        ImGui::SliderFloat("outline thickness##kfc", &g_kfTextOutlineThickness, 0.5f, 4.f, "%.1f px", kC);
+                    }
+                    break;
+                case 4:
+                    ImGui::Checkbox("kill icons##kfc", &g_kfUseIcons);
+                    if (g_kfUseIcons)
+                    {
+                        ImGui::SameLine();
+                        ImGui::ColorRow("##kfc icon tint", g_kfIconColor);
+                        ImGui::SliderFloat("icon scale##kfc", &g_kfIconScale, 0.25f, 4.f, "%.2f", kC);
+                        ImGui::Checkbox("consistent kill icons##kfc", &g_kfConsistentIcons);
+                    }
+                    ImGui::Checkbox("plain weapon icons##kfc", &g_kfPlainWeaponIcons);
+                    break;
+                default:
+                    ImGui::Checkbox("slide in##kfc", &g_kfSlideIn);
+                    if (g_kfSlideIn)
+                    {
+                        ImGui::Combo("slide in from##kfc", &g_kfSlideDir, "auto\0" "left\0" "right\0");
+                        ImGui::SliderFloat("slide in speed##kfc", &g_kfSlideSpeed, 1.f, 50.f, "%.0f", kC);
+                    }
+                    ImGui::Checkbox("slide out##kfc", &g_kfSlideOut);
+                    if (g_kfSlideOut)
+                    {
+                        ImGui::Combo("slide out to##kfc", &g_kfSlideOutDir, "auto\0" "left\0" "right\0");
+                        ImGui::SliderFloat("slide out speed##kfc", &g_kfSlideOutSpeed, 1.f, 50.f, "%.0f", kC);
+                    }
+                    ImGui::Checkbox("fade in##kfc", &g_kfFadeIn);
+                    if (g_kfFadeIn)
+                        ImGui::SliderFloat("fade in speed##kfc", &g_kfFadeSpeed, 0.5f, 20.f, "%.1f", kC);
+                    ImGui::Checkbox("fade out##kfc", &g_kfFadeOut);
+                    if (g_kfFadeOut)
+                        ImGui::SliderFloat("fade out speed##kfc", &g_kfFadeOutSpeed, 0.5f, 20.f, "%.1f", kC);
+                    ImGui::Checkbox("smooth shift##kfc", &g_kfSmoothShift);
+                    if (g_kfSmoothShift)
+                        ImGui::SliderFloat("shift speed##kfc", &g_kfSmoothShiftSpeed, 1.f, 50.f, "%.0f", kC);
+                    break;
+                }
+            }, ImVec2(240.f, -1.f));
         ImGui::Checkbox("csgo weapon hud", &g_wselEnable);
         if (g_wselEnable)
             ImGui::OptionPopup("csgo weapon hud settings", []() {
@@ -2945,6 +3093,9 @@ static void Page_MiscMain()
                 if (g_mpLyrics) {
                     ImGui::SliderInt("rows##lyrics", &g_mpLyricsRows, 1, 9, "%d", ImGuiSliderFlags_AlwaysClamp);
                     ImGui::SliderFloat("offset##lyrics", &g_mpLyricsOffset, -3000.f, 3000.f, "%.0f ms", ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::Checkbox("youtube subtitles fallback", &g_mpLyricsYoutube);
+                    if (g_mpLyricsYoutube)
+                        ImGui::Checkbox("allow auto generated##lyrics", &g_mpLyricsYoutubeAuto);
                 }
 
                 ImGui::Checkbox("precise time", &g_mpTime);
@@ -4003,7 +4154,7 @@ static void Tab_InventoryRoot()
 // indicators / esp map to TF2 (fonts.h); its chud hud / default hud pages rewrite CS:GO's
 // panorama fonts.conf and have no TF2 equivalent. Applies live: render.cpp rebuilds the atlas
 // (indicators) and aim/sdk/helpers.cpp recreates the vgui face (esp) once the pick settles.
-static const char* kFontsSub[4] = { "indicators", "esp", "net graph", "killfeed" };   // botox case 4 = net graph (hud)
+static const char* kFontsSub[5] = { "indicators", "esp", "net graph", "csgo killfeed", "custom killfeed" };   // botox case 4 = net graph (hud)
 static int s_fontsSub = 0;
 static const char* const kFontFlagNames[FF_COUNT] = { "no antialias", "dropshadow", "outline", "monospace", "bold" };
 
@@ -4053,6 +4204,12 @@ static void Tab_Fonts()
         static ImGuiTextFilter s_kfFilter;
         FontPage("killfeed font", g_fontKfName, sizeof(g_fontKfName), &g_fontKfSize, &g_fontKfFlags,
                  Fonts_ResetKillfeed, Fonts_Families(), s_kfFilter);
+    }
+    else if (s_fontsSub == 4)   // custom killfeed atlas face (hud/killfeed_custom.cpp rebuilds while the feed is on)
+    {
+        static ImGuiTextFilter s_kfcFilter;
+        FontPage("custom killfeed font", g_kfFontName, sizeof(g_kfFontName), &g_kfFontSize, &g_kfFontFlags,
+                 KillfeedCustom_ResetFont, Fonts_FileNames(), s_kfcFilter);
     }
     else if (s_fontsSub == 2)   // custom net graph face (hud_extra.cpp rebuilds the atlas)
     {
@@ -4400,7 +4557,7 @@ static const SidebarTab kSidebar[TAB_COUNT] = {
     { kTabNames[TAB_MOVEMENT],  kMoveSub,    5 },
     { kTabNames[TAB_MISC],      kMiscSub,    3 },
     { kTabNames[TAB_INVENTORY], kInvSub,     2 },
-    { kTabNames[TAB_FONTS],     kFontsSub,   4 },
+    { kTabNames[TAB_FONTS],     kFontsSub,   5 },
     { kTabNames[TAB_SETTINGS],  kSettingsSub, 2 },
 };
 
@@ -4495,7 +4652,7 @@ static void SearchPage()
         { "movement",  TAB_MOVEMENT,  &s_moveSub,     { 0, 1 },          2 },
         { "misc",      TAB_MISC,      &s_miscSub,     { 0 },             1 },
         { "inventory", TAB_INVENTORY, &s_invSub,      { 0, 1 },          2 },
-        { "fonts",     TAB_FONTS,     &s_fontsSub,    { 0, 1, 2, 3 },    4 },
+        { "fonts",     TAB_FONTS,     &s_fontsSub,    { 0, 1, 2, 3, 4 }, 5 },
         { "settings",  TAB_SETTINGS,  &s_settingsSub, { 0 },             1 },
     };
     constexpr int kCount = IM_ARRAYSIZE(kTabs);

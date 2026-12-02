@@ -25,7 +25,7 @@ static FontSettle s_ngSettle;
 static uint32_t NgSig() { return FontSig(g_hudNgFontName, g_hudNgFontSize, g_hudNgFontFlags, 0); }
 
 // render.cpp TestBuildFont: a face FreeType chokes on would take the whole atlas down with it
-static bool NgTestBuild(const std::string& path, float px, int flags)
+bool HudFonts_TestBuild(const std::string& path, float px, int flags)
 {
     ImFontAtlas test;
     ImFontConfig cfg;
@@ -48,7 +48,7 @@ void HudFonts_Build()
         const float px = (float)std::clamp(g_hudNgFontSize, 6, 100);
         const int flags = FontFlagsNorm(g_hudNgFontFlags);
         const std::string path = Fonts_FindPath(g_hudNgFontName);
-        if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES && NgTestBuild(path, px, flags))
+        if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES && HudFonts_TestBuild(path, px, flags))
         {
             ImFontConfig c;
             Fonts_ApplyFlags(c, flags, path, px);

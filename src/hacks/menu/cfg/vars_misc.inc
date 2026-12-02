@@ -8,6 +8,8 @@
     { "mpLyrics",           CfgEntry::BOOL,   &g_mpLyrics, 0 },
     { "mpLyricsRows",       CfgEntry::INT,    &g_mpLyricsRows, 0 },
     { "mpLyricsOffset",     CfgEntry::FLOAT,  &g_mpLyricsOffset, 0 },
+    { "mpLyricsYoutube",    CfgEntry::BOOL,   &g_mpLyricsYoutube, 0 },
+    { "mpLyricsYoutubeAuto", CfgEntry::BOOL,  &g_mpLyricsYoutubeAuto, 0 },
     { "mpIngameControl",    CfgEntry::BOOL,   &g_mpIngameControl, 0 },
     { "mpPrevKey",          CfgEntry::INT,    &g_mpPrevKey, 0 },
     { "mpToggleKey",        CfgEntry::INT,    &g_mpToggleKey, 0 },

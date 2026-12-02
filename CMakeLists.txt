@@ -55,6 +55,7 @@ add_library(botox SHARED
     src/hacks/screen/dof.cpp
     src/hacks/screen/frameblend.cpp
     src/hacks/hud/killfeed.cpp
+    src/hacks/hud/killfeed_custom.cpp   # custom killfeed (fpsoverlay port), icon sheets in dependencies/data/killfeed
     src/hacks/hud/crosshair.cpp
     src/hacks/hud/watermark.cpp
     src/hacks/hud/watermark_styles.cpp
@@ -319,6 +320,15 @@ add_executable(names_test tests/names_test.cpp)
 # with variable per-frame delays and infinite loop wrap.
 # Build + run: cmake --build build --config Release --target giftex_test && build\Release\giftex_test.exe
 add_executable(giftex_test tests/giftex_test.cpp)
+
+# Gate test for the custom killfeed's icon pick / sheet lookup / crop math (src/hacks/hud/killfeed_custom_pure.h).
+# Build + run: cmake --build build --config Release --target kfcustom_test && build\Release\kfcustom_test.exe
+add_executable(kfcustom_test tests/kfcustom_test.cpp)
+
+# Gate test for the custom killfeed's game-time clock (src/hacks/hud/animclock.h, fpsoverlay 1:1):
+# host_framerate / host_timescale / demo_timescale gating, pause, stall clamp.
+# Build + run: cmake --build build --config Release --target animclock_test && build\Release\animclock_test.exe
+add_executable(animclock_test tests/animclock_test.cpp)
 
 # Gate test for the VTF top mip decoder (src/hacks/hud/vtf_decode.h) the esp class icons load with.
 # Build + run: cmake --build build --config Release --target vtfdecode_test && build\Release\vtfdecode_test.exe

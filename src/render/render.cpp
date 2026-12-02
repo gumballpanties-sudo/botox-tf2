@@ -15,6 +15,8 @@
 #include "../hacks/hud/indicators.h"   // botox indicators.cpp: velocity, graph, keybinds, keystrokes
 #include "../hacks/hud/crosshair.h"
 #include "../hacks/hud/hud_extra.h"   // fov circle, net graph, their fonts
+#include "../hacks/hud/killfeed_custom.h"   // custom killfeed (fpsoverlay port) + its font
+#include "../hacks/hud/killfeed_custom.h"   // custom killfeed (fpsoverlay port) + its font
 #include "../hacks/hud/radar.h"       // csgo radar
 #include "../hacks/menu/menu.h"
 #include "../hacks/aim/aim.h"             // Aim_VguiInputUp: bind gate
@@ -1317,7 +1319,7 @@ SetCursorPos_t o_SetCursorPos = nullptr;
 // undraggable and unclickable (hover hit-tests the PREVIOUS frame's rects and the two
 // contexts never agreed which frame that was); a second window (the old overlaywin) put
 // the menu outside the game and broke ShadowPlay.
-// Since the overlay move: "game" = the crosshair ONLY (its own list, s_chList). Every other
+// Since the overlay move: "game" = the crosshair + custom killfeed ONLY (one list, s_chList). Every other
 // overlay (esp, hud panels, world fx, their windows) is "ov" and renders in h_Present like the
 // menu: on top of the finished game frame instead of inside its UI pass.
 static ImDrawList* s_gameLists[64]; static int s_gameCount = 0;
@@ -1810,6 +1812,7 @@ static void BuildFontAtlas()
     g_fontIcon13 = io.Fonts->AddFontFromMemoryCompressedTTF(icon_font_compressed_data, icon_font_compressed_size, 13.f, nullptr, kIconRanges);
 
     HudFonts_Build();   // net graph face
+    KillfeedCustom_BuildFont();   // fonts tab > custom killfeed
 
     io.Fonts->Build();
     FontDrawAtSize(aventumOwn, 12.f);   // aventum draws its gui text at 12 from the 14 px atlas (dpi.h)
@@ -2075,6 +2078,8 @@ static void RenderCrosshairList()
     s_chList->PushClipRect(ImVec2(0.f, 0.f), ImMax(screen, vp->Size), false);
 
     vp->DrawLists[0] = s_chList;
+    // custom killfeed rides the same list: inside the game's frame (startmovie records it), under the crosshair
+    AspectStretch_Run(RenderKillfeedCustom, AsPanel);
     AspectStretch_Run(RenderCrosshair, AsCrosshair);
     vp->DrawLists[0] = bg;
 }
@@ -2249,7 +2254,8 @@ static void BuildImGuiFrame()
     if (s_indScaleSettle.Due(IndScaleSig(WantedIndScales()), IndScaleSig(s_indBuilt), GetTickCount64()) ||
         s_indSettle.Due(Fonts_IndSig(), s_indApplied, GetTickCount64()) ||
         s_espSettle.Due(Fonts_EspSig(), s_espImApplied, GetTickCount64()) ||
-        HudFonts_Due())   // fonts tab > net graph
+        HudFonts_Due() ||   // fonts tab > net graph
+        KillfeedCustom_FontDue())   // fonts tab > custom killfeed (and its enable: face only while on)
     {
         CrashSpan _s("ov/fonts");
         BuildFontAtlas();

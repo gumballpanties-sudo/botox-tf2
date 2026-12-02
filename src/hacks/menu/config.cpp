@@ -1105,6 +1105,7 @@ static const CfgEntry kEntries[] = {
 #include "cfg/vars_weaponsel.inc"
 #include "cfg/vars_teamcounter.inc"
 #include "cfg/vars_web.inc"
+#include "cfg/vars_killfeed.inc"
 };
 
 // botox g_config.folder(visuals): visuals files live one folder down

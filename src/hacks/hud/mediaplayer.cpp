@@ -46,6 +46,7 @@
 
 #include "audio_bands.h"   // botox globals/media_player/audio_bands.h, verbatim
 #include "mp_lyrics.h"     // lrclib json read + LRC parse + row window (gate tested)
+#include "mp_youtube.h"    // botox youtube subtitles fallback, 1:1 (tools/youtube_subs_check.py)
 
 #include <algorithm>
 #include <array>
@@ -1096,16 +1097,17 @@ static DWORD WINAPI VisualizerThread(LPVOID)
 // ==== lyrics thread: botox lrclib_get / fetch_lyrics / update_lyrics + main.cpp lyrics_thread ====
 // own thread: the fetch blocks up to its http timeouts on every track change, on the media thread
 // that froze title, art and every control (botox's note)
-static std::string LrclibGet(const std::wstring& path)
+// botox https_get: body empty = GET, else POST json
+static std::string HttpsGet(const wchar_t* host, const std::wstring& path, const std::string& body)
 {
     std::string out{};
     HINTERNET session = WinHttpOpen(L"botox", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return out;
     WinHttpSetTimeouts(session, 5000, 5000, 10000, 10000);
 
-    HINTERNET connection = WinHttpConnect(session, L"lrclib.net", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                        WINHTTP_FLAG_SECURE)
+    HINTERNET connection = WinHttpConnect(session, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, body.empty() ? L"GET" : L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
                                    : nullptr;
     {
         std::lock_guard<std::mutex> lock(s_httpMtx);
@@ -1113,7 +1115,10 @@ static std::string LrclibGet(const std::wstring& path)
         s_httpReq = request;
     }
 
-    if (request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+    const DWORD bodySize = (DWORD)body.size();
+    if (request &&
+        WinHttpSendRequest(request, body.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Content-Type: application/json", body.empty() ? 0 : (DWORD)-1,
+                           body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)body.data(), bodySize, bodySize, 0) &&
         WinHttpReceiveResponse(request, nullptr)) {
         DWORD status = 0, status_size = sizeof(status);
         if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
@@ -1140,15 +1145,16 @@ static std::vector<mpl::Line> FetchLyrics(const std::string& title, const std::s
 {
     const std::wstring base = L"/api/get?artist_name=" + mpl::UrlEncode(artist) + L"&track_name=" + mpl::UrlEncode(title);
     std::string body{};
-    if (totalMs > 0) body = LrclibGet(base + L"&duration=" + std::to_wstring((totalMs + 500) / 1000));
-    if (body.empty() && !g_eject) body = LrclibGet(base);
+    if (totalMs > 0) body = HttpsGet(L"lrclib.net", base + L"&duration=" + std::to_wstring((totalMs + 500) / 1000), {});
+    if (body.empty() && !g_eject) body = HttpsGet(L"lrclib.net", base, {});
 
     std::string synced;
     if (!mpl::JsonStringField(body, "syncedLyrics", synced)) return {};
     return mpl::ParseLrc(synced);
 }
 
-static void UpdateLyrics(bool wanted)
+// youtube: 0 off, 1 uploader subtitles, 2 + auto captions
+static void UpdateLyrics(bool wanted, int youtube)
 {
     std::string title{}, artist{};
     long long totalMs = 0;
@@ -1158,7 +1164,7 @@ static void UpdateLyrics(bool wanted)
     }
 
     // no timeline = position unknown, synced lines would be wrong
-    const std::string key = wanted && s_has.load() && !title.empty() && totalMs > 0 ? title + '\n' + artist : std::string{};
+    const std::string key = wanted && s_has.load() && !title.empty() && totalMs > 0 ? title + '\n' + artist + '\n' + std::to_string(youtube) : std::string{};
     if (key == s_lyricsKey) return;
     s_lyricsKey = key;
 
@@ -1171,6 +1177,10 @@ static void UpdateLyrics(bool wanted)
 
     auto lines = FetchLyrics(title, artist, totalMs);
     DebugLog("media: lyrics %zu synced lines", lines.size());
+    if (lines.empty() && youtube > 0 && !g_eject) {
+        lines = mpy::fetch_youtube_subs(HttpsGet, title, artist, totalMs, youtube > 1);
+        DebugLog("media: youtube subtitles %zu lines", lines.size());
+    }
 
     std::lock_guard<std::mutex> lock(s_lyricsMtx);
     s_lyrics = std::move(lines);
@@ -1181,7 +1191,7 @@ static DWORD WINAPI LyricsThread(LPVOID)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     while (!g_eject) {
-        UpdateLyrics(g_mpEnable && g_mpLyrics);
+        UpdateLyrics(g_mpEnable && g_mpLyrics, g_mpLyricsYoutube ? 1 + g_mpLyricsYoutubeAuto : 0);
         Sleep(250);
     }
     return 0;

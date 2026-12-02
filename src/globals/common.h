@@ -231,6 +231,15 @@ struct IGameEventVtbl {
         using Fn = int(__fastcall*)(void*, const char*, int);
         return ((Fn)vtbl[6])(pEvent, key, def);
     }
+    static inline const char* GetString(void* pEvent, const char* key, const char* def = "")
+    {
+        void** vtbl = *(void***)pEvent;
+        if (reinterpret_cast<uintptr_t>(vtbl) < 0x10000) return def;
+        if (reinterpret_cast<uintptr_t>(vtbl[8]) < 0x10000) return def;
+        using Fn = const char*(__fastcall*)(void*, const char*, const char*);
+        const char* s = ((Fn)vtbl[8])(pEvent, key, def);
+        return s ? s : def;
+    }
     // IGameEvent slot order (public/igameevents.h): 0 dtor, 1 GetName, 2 IsReliable,
     // 3 IsLocal, 4 IsEmpty, 5 GetBool, 6 GetInt, 7 GetFloat, 8 GetString, 9 SetBool,
     // 10 SetInt, 11 SetFloat, 12 SetString.
