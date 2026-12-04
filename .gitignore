@@ -37,6 +37,7 @@ tests/
 docs/
 tools/
 CLAUDE.md
+AGENTS.md
 README.md
 build.log
 build_cfg.log
