@@ -677,6 +677,7 @@ int   g_edgeBugVizFill = 0;         // 0 outline, 1 filled, 2 filled + outline
 float g_edgeBugVizFillAlpha = 0.35f;
 float g_edgeBugVizPadColor[4] = { 1.f, 1.f, 1.f, 1.f };
 bool g_pixelSurf = false;   int g_pixelSurfKey = 0;   int g_pixelSurfMode = 1;
+int  g_psSteerKey = 0;      int g_psSteerMode = 1;      // botox m_pixel_surf_steer_key: steer and follow corners
 int  g_pixelSurfPredictTicks = 8;
 int  g_psWallStrafe = 1;     // 0 off / 1 keys into wall (botox) / 2 always on a ride
 float g_psWb0Force = 10.f;   // sv_wallbug 0 RIDE press = force * (speed / tickrate), approach untouched; 0 = off
@@ -689,6 +690,7 @@ bool g_aaSurfStick = true;  // auto align: a pin seen once = press into that fac
 // aim frac, engage dist, xy keep, window keeper) went with the machinery they drove; autocrouch
 // is SIM-DECIDED now (a duck pass runs only when the standing hull missed everywhere)
 bool g_textureBug = false;  int g_textureBugKey = 0;  int g_textureBugMode = 1;
+int  g_tbSteerKey = 0;      int g_tbSteerMode = 1;      // botox m_texture_bug_steer_key
 int g_tbStyle = 1;             // 0 cumidere (TF2 dll port) / 1 botox (csgo texturebug.cpp 1:1, texturebug.inl tbx)
 bool g_tbcAlign = true;        // both tb styles: cumidere misc_auto_align (ride steer + gain) before the tb
 bool g_tbcAutoCrouch = false;  // cumidere style: duck grid pass when standing misses, latched through the ride
@@ -737,6 +739,7 @@ bool  g_abViz = false;
 float g_abVizColor[4] = { 120 / 255.f, 200 / 255.f, 1.f, 1.f };
 // edge surf = botox edge_surf.cpp (edgesurf.inl), defaults = botox variables.h:1386 + 1440-1446
 bool  g_edgeSurf = false; int g_edgeSurfKey = 0; int g_edgeSurfMode = 1;
+int   g_edgeSurfSteerKey = 0; int g_edgeSurfSteerMode = 1;   // NOT botox: surf_steer on edge surf rides
 float g_edgeSurfRange = 96.f;
 float g_edgeSurfReach = 6.f;
 float g_edgeSurfDeltaStrafe = 0.f;

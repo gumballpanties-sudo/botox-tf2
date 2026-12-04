@@ -249,6 +249,10 @@ add_executable(backtrack_test tests/backtrack_test.cpp)
 # Build + run: cmake --build build --config Release --target fmslide_test && build\Release\fmslide_test.exe
 add_executable(fmslide_test tests/fmslide_test.cpp)
 
+# Gate test for the steer key heading pick (src/hacks/movement/surf_steer.h + surf_corner.h, botox 1:1).
+# Build + run: cmake --build build --config Release --target surfsteer_test && build\Release\surfsteer_test.exe
+add_executable(surfsteer_test tests/surfsteer_test.cpp)
+
 # Gate test for the route calculator core (src/hacks/movement/routesim.h): TF2 z physics vs the SDK and vs
 # hops recorded in game, and the combo search vs a brute force.
 # Build + run: cmake --build build --config Release --target routesim_test && build\Release\routesim_test.exe

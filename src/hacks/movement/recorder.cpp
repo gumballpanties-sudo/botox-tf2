@@ -569,10 +569,14 @@ static void ApplyClipEditor()
 
 // ---- playback ---------------------------------------------------------------------------
 // botox yaw_offset / camera_at
+static RecFakeBlend s_fakeBlend;
 static float YawOffset(size_t idx)
 {
     const float rate = (float)ServerTickrate();
-    return RecYawOffset(g_recYaw, s_playFrames.size(), idx, g_recSmoothEnd * rate, g_recSpinSpeed / rate);
+    const float off = RecYawOffset(g_recYaw, s_playFrames.size(), idx, g_recSmoothEnd * rate, g_recSpinSpeed / rate);
+    // fake view bind off = recorded view; mode 0 = on even alt-tabbed (MovementKeyOK says off there)
+    const bool want = g_recKeyFakeViewMode == 0 || MovementKeyOK(g_recKeyFakeView, g_recKeyFakeViewMode);
+    return s_fakeBlend.Apply(off, want, NowReal(), g_recFakeBlend, s_smoothT0);
 }
 
 // smooth start: blend from the view at play press to the route camera
@@ -670,18 +674,21 @@ static void ForceStop(bool keepPlayed = false)
     s_finalPlay = false;
     s_cmdLive = false;
 
-    // take over: keep the ticks really sent and go on recording, clipper session too
+    // take over: ticks really sent seed the clipper session; go on recording only if opted in
     if (keepPlayed && wasPlaying && !s_playCapture.empty())
     {
-        s_recFrames = s_playCapture;
-        s_recording = true;
+        if (g_recTakeOverRec)
+        {
+            s_recFrames = s_playCapture;
+            s_recording = true;
+        }
         if (g_recClipper)
         {
             s_clipSession.Drop();
             s_clipSession.frames.assign(s_playCapture.begin(), s_playCapture.end());
             s_clipSession.active = true;
         }
-        Notify("took over at tick " + std::to_string(s_playCapture.size()) + ", recording");
+        if (g_recTakeOverRec) Notify("took over at tick " + std::to_string(s_playCapture.size()) + ", recording");
     }
     s_playCapture.clear();
     SyncBinds();   // render thread stop (map change) too: the next cmd's first On() asks the keyboard

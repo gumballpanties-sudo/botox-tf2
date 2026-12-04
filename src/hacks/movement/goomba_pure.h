@@ -147,11 +147,18 @@ struct Body { V org, vel; float half = 24.f, hullZ = 82.f; };
 // damage * 82/sizeZ * scale, capped at 1000, along -(src - 10z - center) (OnTakeDamage :9349).
 // scale: enemy 6 (tf_damageforcescale_other), soldier self 10 in air / 5 grounded.
 // forceSizeZ: 82 standing, 62 ducked enemy, 55 for a ducked self (the :10252 override).
+// reach = NEAREST HULL POINT within radius (CalcNearestPoint, tf_gamerules.cpp:5644 / :5710);
+// past radius by center/origin the remap clamps to the falloff damage, not 0 (:5813) -- a blast
+// beside the hull edge still pushes at half.
 inline V BlastImpulse(V src, const Body& b, float dmg, float radius, float falloff, float scale, float forceSizeZ)
 {
+    if (radius <= 0.f || forceSizeZ <= 0.f) return {};
+    const V np = { fminf(fmaxf(src.x, b.org.x - b.half), b.org.x + b.half),
+                     fminf(fmaxf(src.y, b.org.y - b.half), b.org.y + b.half),
+                     fminf(fmaxf(src.z, b.org.z), b.org.z + b.hullZ) };
+    if ((src - np).Len() > radius) return {};
     const V center = b.org + V{ 0.f, 0.f, b.hullZ * 0.5f };
-    const float dist = fminf((src - center).Len(), (src - b.org).Len());
-    if (dist > radius || radius <= 0.f || forceSizeZ <= 0.f) return {};
+    const float dist = fminf(fminf((src - center).Len(), (src - b.org).Len()), radius);
     const float d = dmg + (dmg * falloff - dmg) * (dist / radius);
     const float force = fminf(d * (82.f / forceSizeZ) * scale, 1000.f);
     V dir = src - V{ 0.f, 0.f, 10.f } - center;
@@ -160,12 +167,80 @@ inline V BlastImpulse(V src, const Body& b, float dmg, float radius, float fallo
     return dir * (-force / l);
 }
 
-// our launch off our own sticky: self pipebomb damage x0.75 (tf_gamerules.cpp:5826), half
-// falloff, scale 9 (DAMAGE_FORCE_SCALE_SELF, tf_player.cpp:147 / :10297), crouch hull counts
-// as 55 (:10252). Each sticky is its own explosion: the caller sums them.
-inline V SelfStickyPush(V src, const Body& me, float dmg, float radius, bool ducked)
+// our launch off our own sticky: on the thrower a sticky ALWAYS uses TF_GRENADE_JUMP_RADIUS 146
+// (tf_weaponbase_grenadeproj.cpp:391 -> tf_gamerules.cpp:5666) -- no air-det 0.85 ramp, no
+// mult_explosion_radius -- and the launcher's unhooked script damage (:5670, sticky jumper /
+// quickiebomb mult_dmg don't count). Self x0.75 (:5826), half falloff, scale 9
+// (DAMAGE_FORCE_SCALE_SELF, tf_player.cpp:10297), crouch hull counts as 55 (:10252).
+// Each sticky is its own explosion: the caller sums them.
+inline constexpr float kStickyJumpRadius = 146.f;
+inline V SelfStickyPush(V src, const Body& me, float baseDmg, bool ducked)
 {
-    return BlastImpulse(src, me, dmg * 0.75f, radius, 0.5f, 9.f, ducked ? 55.f : 82.f);
+    return BlastImpulse(src, me, baseDmg * 0.75f, kStickyJumpRadius, 0.5f, 9.f, ducked ? 55.f : 82.f);
+}
+
+// soldier pogo off our own rocket: on the attacker the blast always uses the stock RL's radius
+// 121 (TF_ROCKET_RADIUS_FOR_RJS, tf_weaponbase_rocket.cpp:510) and the weapon's unhooked script
+// damage (tf_gamerules.cpp:5663), half falloff, scale 10 airborne (tf_player.cpp:10272; 5 on the
+// ground = the bounce must land while we are still in the air), times mult_dmgself_push_force.
+inline V SelfRocketPush(V src, const Body& me, float baseDmg, bool ducked, float pushMult = 1.f)
+{
+    return BlastImpulse(src, me, baseDmg, 110.f * 1.1f, 0.5f, 10.f, ducked ? 55.f : 82.f) * pushMult;
+}
+
+// rocket pogo timing. psilent chokes the fire cmd, so the server runs it with the next one and
+// then steps the rocket: impact step s (1 = first step) blasts us where cmd lead + s left us.
+// touch = first cmd that ends on the ground. Body index must be the last airborne cmd (touch - 1)
+// or the one before (one tick early still bounces; a later one is a ground blast + fall damage).
+// <0 = too early (wait), 0 = fire, >0 = too late.
+inline int PogoTiming(int lead, int s, int touch)
+{
+    const int k = lead + s;
+    return k < touch - 2 ? -1 : k <= touch - 1 ? 0 : 1;
+}
+
+// sticky launch: velocity = fwd(view) * S + up(view) * 200 (tf_weaponbase_gun.cpp:687), the
+// player's own velocity NOT added. Source angles: pitch down = positive, roll 0.
+inline V StickyLaunchVel(float S, float pitch, float yaw)
+{
+    const float p = pitch * 0.01745329f, y = yaw * 0.01745329f;
+    const float sp = sinf(p), cp = cosf(p), sy = sinf(y), cy = cosf(y);
+    const V f = { cp * cy, cp * sy, -sp }, u = { sp * cy, sp * sy, cp };
+    return f * S + u * 200.f;
+}
+// view angles that send a sticky of speed S along u's direction (fwd pitched down by atan(200/S)
+// so the +200 up lands on u). false = pitch past +-89.
+inline bool StickyAnglesFor(V u, float S, float& pitch, float& yaw)
+{
+    yaw = atan2f(u.y, u.x) * 57.29578f;
+    pitch = -atan2f(u.z, sqrtf(u.x * u.x + u.y * u.y)) * 57.29578f + atan2f(200.f, S) * 57.29578f;
+    return pitch >= -89.f && pitch <= 89.f;
+}
+// full inverse: wanted launch velocity u -> charge speed S (|u|^2 = S^2 + 200^2) + angles.
+// false = S outside [sMin, sMax] (900..2400 x mult_projectile_range) or pitch out of range.
+inline bool StickyLaunchFor(V u, float sMin, float sMax, float& S, float& pitch, float& yaw)
+{
+    const float l2 = u.x * u.x + u.y * u.y + u.z * u.z;
+    if (l2 <= 40000.f) return false;
+    S = sqrtf(l2 - 40000.f);
+    return S >= sMin && S <= sMax && StickyAnglesFor(u, S, pitch, yaw);
+}
+// charge cmds for a raw (pre mult_projectile_range) speed: 900 -> 2400 over chargeTime s
+// (pipebomblauncher.cpp:355). Release `n` cmds after the press = n ticks of charge.
+inline int StickyChargeTicks(float raw, float chargeTime, float dt)
+{
+    if (raw <= 900.f) return 0;
+    return int(ceilf((raw - 900.f) / (1500.f / chargeTime * dt) - 1e-3f));
+}
+
+// det now iff now (score[0]) is usable and no later airborne tick (1..n-1) scores higher.
+// unusable ticks (not armed / push too weak) = -1e9.
+inline bool DetNow(const float* score, int n)
+{
+    if (n <= 0 || score[0] <= -1e9f) return false;
+    for (int i = 1; i < n; i++)
+        if (score[i] > score[0]) return false;
+    return true;
 }
 
 // what the target leaves with after a blast. me / them = both bodies the instant the blast

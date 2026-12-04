@@ -47,6 +47,7 @@ void Menu_Movement_Main()
         ImGui::OptionPopup("auto pogo settings", [&]() {
             ImGui::Label("auto pogo keybind");
             ImGui::Keybind("auto pogo key", &g_autoPogoKey, &g_autoPogoMode);
+            ImGui::Label("stickies: demo chain / rockets: hold in air, bounce every landing");
         }, ImVec2(220.f, -1));
 
     ImGui::Checkbox("auto rocket jump", &g_autoRJ);

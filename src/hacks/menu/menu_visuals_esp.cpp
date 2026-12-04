@@ -296,10 +296,67 @@ void Menu_Visuals_Esp()
     ImGui::EndDisabled();
 }
 
+// One side's glow + stencil rows (aim/visuals/chams.cpp ModelGlow_RenderBuildings), inside that side's popup:
+// a toggle, its look under it while on
+static void BuildingLookRows(BldLook& L, const char* id)
+{
+    char l[96];
+    auto lb = [&](const char* s) { snprintf(l, sizeof(l), "%s##%s", s, id); return l; };
+
+    ImGui::Checkbox(lb("glow"), &L.glow);
+    if (L.glow) {
+        ImGui::ColorRow(lb("glow visible"), L.glowVisColor, kPickerAlpha);
+        if (L.glowGradient) ImGui::ColorRow(lb("glow visible outer"), L.glowVisOuterColor, kPickerAlpha);
+        ImGui::ColorRow(lb("glow invisible"), L.glowInvisColor, kPickerAlpha);
+        if (L.glowGradient) ImGui::ColorRow(lb("glow invisible outer"), L.glowInvisOuterColor, kPickerAlpha);
+
+        ImGui::Checkbox(lb("glow accent wave"), &L.glowWave);
+        if (L.glowWave) {
+            ImGui::ColorRow(lb("glow wave color"), L.glowWaveColor, kPickerNoAlpha);
+            ImGui::SliderFloat(lb("glow wave speed"), &L.glowWaveSpeed, 0.05f, 4.f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("glow wave size"), &L.glowWaveSize, 0.05f, 2.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("glow wave strength"), &L.glowWaveStrength, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("glow wave angle"), &L.glowWaveAngle, -180.f, 180.f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox(lb("glow wave follow building"), &L.glowWaveFollow);
+        }
+
+        ImGui::Checkbox(lb("glow edge pulse"), &L.glowPulse);
+        if (L.glowPulse) {
+            ImGui::SliderFloat(lb("pulse speed"), &L.glowPulseSpeed, 0.1f, 4.f, "%.1fx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("pulse min"), &L.glowPulseMin, 0.f, 95.f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+        }
+
+        ImGui::Checkbox(lb("glow normal blending"), &L.glowNormalBlend);
+        if (L.glowNormalBlend)
+            ImGui::SliderFloat(lb("glow thickness"), &L.glowThickness, 2.f, 30.f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+
+        ImGui::Checkbox(lb("glow gradient"), &L.glowGradient);
+        if (L.glowGradient)
+            ImGui::SliderFloat(lb("gradient inner size"), &L.glowGradientInner, 0.f, 100.f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+    }
+
+    ImGui::Checkbox(lb("stencil"), &L.stencil);
+    if (L.stencil) {
+        ImGui::ColorRow(lb("stencil visible"), L.stencilVisColor, kPickerAlpha);
+        ImGui::ColorRow(lb("stencil invisible"), L.stencilInvisColor, kPickerAlpha);
+        ImGui::SliderFloat(lb("stencil thickness"), &L.stencilThickness, 0.5f, 8.f, "%.1f px", ImGuiSliderFlags_AlwaysClamp);
+
+        ImGui::Checkbox(lb("stencil accent wave"), &L.stencilWave);
+        if (L.stencilWave) {
+            ImGui::ColorRow(lb("stencil wave color"), L.stencilWaveColor, kPickerNoAlpha);
+            ImGui::SliderFloat(lb("stencil wave speed"), &L.stencilWaveSpeed, 0.05f, 4.f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("stencil wave size"), &L.stencilWaveSize, 0.05f, 2.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("stencil wave strength"), &L.stencilWaveStrength, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat(lb("stencil wave angle"), &L.stencilWaveAngle, -180.f, 180.f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox(lb("stencil wave follow building"), &L.stencilWaveFollow);
+        }
+    }
+}
+
 // One side's building rows: TF2's stand-in for botox's "edicts" group, same row shape (checkbox,
-// swatch, cog with the parts). Box style / health bar look come from the players rows above.
+// swatch, cog with the parts + glow / stencil). Box style / health bar look come from the players rows above.
 static void BuildingRows(const char* label, const char* id, bool* on, float* col, bool* box, bool* name, bool* bar,
-                         bool* text, bool* flags, bool* dist, bool* ownOnly)
+                         bool* text, bool* flags, bool* dist, bool* ownOnly, BldLook& look)
 {
     char buf[96];
     ImGui::Checkbox(label, on);
@@ -318,6 +375,7 @@ static void BuildingRows(const char* label, const char* id, bool* on, float* col
         snprintf(l, sizeof(l), "flags##%s", id);         ImGui::Checkbox(l, flags);
         snprintf(l, sizeof(l), "distance##%s", id);      ImGui::Checkbox(l, dist);
         if (ownOnly) { snprintf(l, sizeof(l), "only my buildings##%s", id); ImGui::Checkbox(l, ownOnly); }
+        BuildingLookRows(look, id);
     }, ImVec2(220.f, -1));
 }
 
@@ -325,9 +383,9 @@ static void BuildingRows(const char* label, const char* id, bool* on, float* col
 void Menu_Visuals_Buildings()
 {
     BuildingRows("enemy buildings", "bld enemy", &g_espBuildings, g_espBuildingColor, &g_espBldEnemyBox, &g_espBldEnemyName,
-                 &g_espBldEnemyHealthBar, &g_espBldEnemyHealthText, &g_espBldEnemyFlags, &g_espBldEnemyDistance, nullptr);
+                 &g_espBldEnemyHealthBar, &g_espBldEnemyHealthText, &g_espBldEnemyFlags, &g_espBldEnemyDistance, nullptr, g_bldEnemy);
     BuildingRows("friendly buildings", "bld team", &g_espBldTeam, g_espBldTeamColor, &g_espBldTeamBox, &g_espBldTeamName,
-                 &g_espBldTeamHealthBar, &g_espBldTeamHealthText, &g_espBldTeamFlags, &g_espBldTeamDistance, &g_espBldTeamOwnOnly);
+                 &g_espBldTeamHealthBar, &g_espBldTeamHealthText, &g_espBldTeamFlags, &g_espBldTeamDistance, &g_espBldTeamOwnOnly, g_bldTeam);
 }
 
 // botox menu.cpp chams_dropdown: combo of every material; a picked one shows its order number

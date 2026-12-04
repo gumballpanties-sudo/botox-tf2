@@ -68,6 +68,7 @@ extern float g_glowWaveColor[4];
 extern float g_glowWaveSpeed;
 extern float g_glowWaveStrength;
 extern float g_glowSize;                 // 1..10 soft blur / 1..6 outline px
+extern bool  g_espBuildings, g_espBldTeam, g_espBldTeamOwnOnly;   // esp_vars.h: which buildings the esp rows draw
 
 namespace
 {
@@ -1076,7 +1077,8 @@ namespace
 
 	// wave anchor boxes (botox player_stencil run()): ndc hull bounds of every glow player, wave phase
 	// offset by entindex so they don't flash together. A corner behind the camera = no box for that player
-	void StencilBoxes(PlayerStencilSettings& st, bool bGlowAnchor, bool bOutlineAnchor)
+	// bPlayersOnly false = every item (building glow: s_glowItems holds the buildings then)
+	void StencilBoxes(PlayerStencilSettings& st, bool bGlowAnchor, bool bOutlineAnchor, bool bPlayersOnly = true)
 	{
 		st.waveAnchor[0] = st.waveAnchor[1] = st.waveAnchor[2] = 0.f;
 		if (!bGlowAnchor && !bOutlineAnchor) return;
@@ -1085,7 +1087,7 @@ namespace
 		for (auto& it : s_glowItems)
 		{
 			if (n >= PlayerStencilSettings::kMaxBoxes) break;
-			if (!it.pEnt->IsPlayer()) continue;
+			if (bPlayersOnly && !it.pEnt->IsPlayer()) continue;
 			const Vec3 o = it.pEnt->GetAbsOrigin(), mn = it.pEnt->m_vecMins(), mx = it.pEnt->m_vecMaxs();
 			float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
 			bool ok = true;
@@ -1578,6 +1580,7 @@ void Glow_RenderPreview(void* pEnt, void* pGun, const float (*worldToProjection)
 namespace
 {
 	constexpr int kRefWeapon = 0x51, kRefArms = 0x52, kRefDroppedSeen = 0x54, kRefDroppedHidden = 0x55;
+	constexpr int kRefBldSeen = 0x56, kRefBldHidden = 0x57;
 	constexpr unsigned kRefBits = 0x7F;                                      // stamp write mask + fill test mask
 	constexpr PlayerStencilClear kClear{ kModelBandTest, kModelBandRef, kRefBits };   // 0x50..0x57 in the low bits -> 0, 0x80 kept
 	constexpr unsigned kCmpEqual = 3, kRed = 1, kGreen = 2;   // d3d9 D3DCMP_EQUAL / D3DCOLORWRITEENABLE_*
@@ -1585,6 +1588,7 @@ namespace
 	bool s_vmWindow = false;       // DrawViewModels running: screenfx.cpp opens it after the post slot, ViewDrawFade shuts it
 	int  s_vmStampedFrame = -1;    // frame a live viewmodel part stamped, -1 once its pass is queued
 	bool s_droppedDead = false;    // the dropped stamp faulted: off for good, like Glow_Render's s_glowReady
+	bool s_bldDead = false;        // same for the building stamp
 
 	// stamp only when a pass will read and clear it: shaders built, the last model pass reached Draw, queue alive
 	bool PipelineLive() { return PlayerStencil_Ready() && PlayerStencil_ModelLive(); }
@@ -1707,7 +1711,8 @@ namespace
 		ForceMaterial(pOrigMat, iOrigType);
 	}
 
-	__declspec(noinline) bool DroppedStamp_SEH(void* rc)
+	// stamps s_glowItems: refHidden over the whole silhouette, then refSeen where depth passes
+	__declspec(noinline) bool DroppedStamp_SEH(void* rc, int refSeen = kRefDroppedSeen, int refHidden = kRefDroppedHidden)
 	{
 		float aColor[3] = { 1.f, 1.f, 1.f };
 		volatile float flBlend = 1.f;
@@ -1725,9 +1730,9 @@ namespace
 			I::RenderView->SetBlend(0.f);
 			I::RenderView->SetColorModulation(aWhite);
 			VCallAt<void>(rc, kRcOverrideDepthEnable, true, false);
-			GlowStencil(rc, true, kStencilAlways, kRefDroppedHidden, 0x0, kRefBits, kOpKeep, kOpReplace, kOpReplace);
+			GlowStencil(rc, true, kStencilAlways, refHidden, 0x0, kRefBits, kOpKeep, kOpReplace, kOpReplace);
 			GlowDrawAll(false);
-			GlowStencil(rc, true, kStencilAlways, kRefDroppedSeen, 0x0, kRefBits, kOpKeep, kOpKeep, kOpReplace);
+			GlowStencil(rc, true, kStencilAlways, refSeen, 0x0, kRefBits, kOpKeep, kOpKeep, kOpReplace);
 			GlowDrawAll(false);
 			DroppedRestore(rc, aColor, flBlend, pOrigMat, iOrigType);
 			return true;
@@ -1740,6 +1745,16 @@ namespace
 			__except (EXCEPTION_EXECUTE_HANDLER) {}
 			return false;
 		}
+	}
+
+	// Glow_LevelInit failed or never ran: the shared dev/glow_color, like Glow_PreviewInit (main thread)
+	bool EnsureGlowMatColor()
+	{
+		if (s_glowMatColor) return true;
+		s_glowMatColor = VCallAt<IMaterial*>(g_matSystem, kMatSysFindMaterial, "dev/glow_color", "Other textures", false, (const char*)nullptr);
+		if (s_glowMatColor && !s_glowMatColor->IsErrorMaterial()) { s_glowMatColor->IncrementReferenceCount(); return true; }
+		s_glowMatColor = nullptr;
+		return false;
 	}
 }
 
@@ -1799,12 +1814,7 @@ void ModelGlow_RenderDropped()
 	if (!Aim_Active() || !g_esxDropped || !g_esxDroppedGlow || PlayerStencil_Failed() || s_droppedDead) return;
 	if (!PipelineFrame()) return;   // no pass would read / clear the stamps (yet / since a skipped one)
 	if (!g_matSystem || !g_modelRender || !I::RenderView || !I::ClientEntityList || !I::EngineClient || !H::Entities.GetLocal()) return;
-	if (!s_glowMatColor)   // Glow_LevelInit failed or never ran: the shared dev/glow_color, like Glow_PreviewInit (main thread)
-	{
-		s_glowMatColor = VCallAt<IMaterial*>(g_matSystem, kMatSysFindMaterial, "dev/glow_color", "Other textures", false, (const char*)nullptr);
-		if (s_glowMatColor && !s_glowMatColor->IsErrorMaterial()) s_glowMatColor->IncrementReferenceCount();
-		else { s_glowMatColor = nullptr; return; }
-	}
+	if (!EnsureGlowMatColor()) return;
 
 	// esp.cpp DrawWorld's dropped weapon set, on screen only (OnScreen, this view's matrix): no gun in view = no pass
 	static std::vector<GlowItem> s_dropped;
@@ -1840,4 +1850,66 @@ void ModelGlow_RenderDropped()
 	const float aNone[4] = {};
 	ApplyLook(st, false, 60.f, false, 15.f, false, aNone, 0.f, 1.f, 0.f, 0.f, false, 1.f, 35.f, 1.5f, false, aNone, 0.f, 1.f, 0.f, 0.f);
 	PlayerStencil_Submit(st);
+}
+
+// building glow / stencil: the dropped weapon pass on esp.cpp DrawBuildings' set (refs 0x56 / 0x57), one pass per
+// esp side with that side's look (g_bldEnemy / g_bldTeam). Runs right after the dropped pass; every pass's queued
+// clear zeroes the band before the next one stamps (same call queue, enqueue order), the last before the player marks
+void ModelGlow_RenderBuildings()
+{
+	const bool bEnemy = g_espBuildings && (g_bldEnemy.glow || g_bldEnemy.stencil);
+	const bool bTeam  = g_espBldTeam && (g_bldTeam.glow || g_bldTeam.stencil);
+	if ((!bEnemy && !bTeam) || !Aim_Active() || !Esp_On() || PlayerStencil_Failed() || s_bldDead) return;
+	if (!PipelineFrame()) return;
+	if (!g_matSystem || !g_modelRender || !I::RenderView || !I::ClientEntityList || !I::EngineClient) return;
+	auto pLocal = H::Entities.GetLocal();
+	if (!pLocal || !EnsureGlowMatColor()) return;
+
+	auto Pass = [&](const BldLook& L, bool bTeamSide)
+	{
+		static std::vector<GlowItem> s_bld;
+		s_bld.clear();
+		for (auto pEntity : H::Entities.GetGroup(EntityEnum::BuildingAll))
+		{
+			auto pObj = pEntity ? pEntity->As<CBaseObject>() : nullptr;
+			if (!pObj || pObj->IsDormant() || pObj->m_bPlacing() || pObj->m_bCarried() || !pObj->ShouldDraw()) continue;
+			if ((pObj->m_iTeamNum() == pLocal->m_iTeamNum()) != bTeamSide) continue;
+			if (bTeamSide && g_espBldTeamOwnOnly && pObj->m_hBuilder().Get() != pLocal) continue;
+			if (OnScreen(pObj)) s_bld.push_back(GlowItem{ pObj });
+		}
+		if (s_bld.empty()) return true;
+
+		static PlayerStencilSettings st;   // Submit copies it
+		ModelSettings(st, L.glow, L.stencil, { { kCmpEqual, kRefBldSeen, kRed, false, kRefBits }, { kCmpEqual, kRefBldHidden, kGreen, false, kRefBits } });
+		Rgba(st.glowVisible, L.glowVisColor);
+		Rgba(st.glowInvisible, L.glowInvisColor);
+		Rgba(st.glowVisibleOuter, L.glowVisOuterColor);
+		Rgba(st.glowInvisibleOuter, L.glowInvisOuterColor);
+		PartColor(st.glowThird, false, L.glowVisColor);
+		PartColor(st.glowThirdOuter, false, L.glowVisColor);
+		Rgba(st.visible, L.stencilVisColor);
+		Rgba(st.invisible, L.stencilInvisColor);
+		PartColor(st.third, false, L.stencilVisColor);
+		ApplyLook(st, L.glowGradient, L.glowGradientInner, L.glowNormalBlend, L.glowThickness,
+		          L.glowWave, L.glowWaveColor, L.glowWaveSpeed, L.glowWaveSize, L.glowWaveStrength, L.glowWaveAngle,
+		          L.glowPulse, L.glowPulseSpeed, L.glowPulseMin,
+		          L.stencilThickness, L.stencilWave, L.stencilWaveColor, L.stencilWaveSpeed, L.stencilWaveSize,
+		          L.stencilWaveStrength, L.stencilWaveAngle);
+
+		void* rc = VCallAt<void*>(g_matSystem, kMatSysGetRenderContext);
+		if (!rc) return true;
+		s_bld.swap(s_glowItems);   // GlowDrawAll + StencilBoxes read s_glowItems (Glow_Render rebuilds it right after)
+		const bool ok = DroppedStamp_SEH(rc, kRefBldSeen, kRefBldHidden);
+		if (ok) StencilBoxes(st, L.glow && L.glowWave && L.glowWaveFollow, L.stencil && L.stencilWave && L.stencilWaveFollow, false);
+		s_bld.swap(s_glowItems);
+		VCallAt<void>(rc, 1 /*Release*/);
+		if (!ok) return false;
+		PlayerStencil_Submit(st);
+		return true;
+	};
+	if ((bEnemy && !Pass(g_bldEnemy, false)) || (bTeam && !Pass(g_bldTeam, true)))
+	{
+		s_bldDead = true;
+		DebugLog("model glow: exception in the building stamp, state restored, building glow / stencil off");
+	}
 }

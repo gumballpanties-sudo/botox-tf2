@@ -482,10 +482,10 @@ namespace
 	// keeps its own settings while the main thread fills the next. One shared ring for both
 	// instances (each slot remembers which instance it was submitted for) -- plenty: live submits
 	// at most once a frame and preview at most 60 times a second, never both mid-flight per slot ----
-	// 16: live now submits up to three a frame (players, dropped weapons, viewmodel) and a queued frame
-	// can still be pending behind the one being filled. ponytail: fixed ring, a slower render thread than
-	// 4 frames behind would reuse a pending slot -- grow it if that ever shows
-	constexpr int kRing = 16;
+	// 24: live now submits up to five a frame (players, dropped weapons, enemy + friendly buildings,
+	// viewmodel) and a queued frame can still be pending behind the one being filled. ponytail: fixed ring,
+	// a slower render thread than ~4 frames behind would reuse a pending slot -- grow it if that ever shows
+	constexpr int kRing = 24;
 	struct StencilFunctor { void** vfptr; int slot; };
 	PlayerStencilSettings s_ring[kRing];
 	int s_ringInstance[kRing] = {};
@@ -502,8 +502,8 @@ namespace
 	}
 	void* s_vt[4] = { (void*)&Fn_AddRef, (void*)&Fn_Release, (void*)&Fn_Dtor, (void*)&Fn_Call };
 	StencilFunctor s_fn[kRing] = { { s_vt, 0 }, { s_vt, 1 }, { s_vt, 2 }, { s_vt, 3 }, { s_vt, 4 }, { s_vt, 5 }, { s_vt, 6 }, { s_vt, 7 },
-	                               { s_vt, 8 }, { s_vt, 9 }, { s_vt, 10 }, { s_vt, 11 }, { s_vt, 12 }, { s_vt, 13 }, { s_vt, 14 }, { s_vt, 15 } };
-
+	                               { s_vt, 8 }, { s_vt, 9 }, { s_vt, 10 }, { s_vt, 11 }, { s_vt, 12 }, { s_vt, 13 }, { s_vt, 14 }, { s_vt, 15 },
+	                               { s_vt, 16 }, { s_vt, 17 }, { s_vt, 18 }, { s_vt, 19 }, { s_vt, 20 }, { s_vt, 21 }, { s_vt, 22 }, { s_vt, 23 } };
 	// player_stencil.h PlayerStencilFill keeps raw numbers (d3d-free header)
 	static_assert(D3DCMP_LESS == 2 && D3DCMP_EQUAL == 3 && D3DCMP_LESSEQUAL == 4);
 	static_assert(D3DCOLORWRITEENABLE_RED == 1 && D3DCOLORWRITEENABLE_GREEN == 2 && D3DCOLORWRITEENABLE_BLUE == 4);

@@ -727,6 +727,7 @@ extern int   g_edgeBugVizFill;
 extern float g_edgeBugVizFillAlpha;
 extern float g_edgeBugVizPadColor[4];
 extern bool g_pixelSurf;   extern int g_pixelSurfKey;   extern int g_pixelSurfMode;
+extern int  g_psSteerKey;   extern int g_psSteerMode;     // steer + follow corners on a ps ride
 extern int  g_pixelSurfPredictTicks; // seam look-ahead horizon, ticks (def 8, 1-32)
 extern int  g_psWallStrafe;   // ride gain: 0 off / 1 when your keys press into the wall (botox) / 2 always
 extern float g_psWb0Force;    // sv_wallbug 0 ride press = force * (speed / tickrate) (as::Wb0RidePress); 0 = off
@@ -737,6 +738,7 @@ extern bool g_psCornerTie;    // sv_wallbug 0: corner tie ride (cornertie.inl), 
 extern bool g_autoAlign;   // plain on/off, no bind
 extern bool g_aaSurfStick; // auto align: hold a pixel surf once one is seen
 extern bool g_textureBug;  extern int g_textureBugKey;  extern int g_textureBugMode;
+extern int  g_tbSteerKey;   extern int g_tbSteerMode;     // steer + follow corners on a tb ride
 extern int g_tbStyle;              // 0 cumidere (texturebug.inl TextureBugCumidere) / 1 botox
 extern bool g_tbcAlign;            // both tb styles: cumidere auto align ride half (texturebug.inl TBC_Align)
 extern bool g_tbcAutoCrouch;       // cumidere style: duck pass on a standing miss (texturebug.inl TextureBugCumidere)
@@ -790,6 +792,7 @@ extern bool  g_abViz;         // draw the armed plan's flight + landing ring
 extern float g_abVizColor[4];
 // edge surf (botox edge_surf.cpp -> edgesurf.inl): surf a ledge's top edge from beside it
 extern bool  g_edgeSurf;  extern int g_edgeSurfKey;  extern int g_edgeSurfMode;
+extern int   g_edgeSurfSteerKey;  extern int g_edgeSurfSteerMode;   // steer on an edge surf ride
 extern float g_edgeSurfRange;        // lead range: ledges scanned under the fall (def 96, 8-512)
 extern float g_edgeSurfReach;        // reach: a beside approach owned inside this gap (def 6, 0.1-32)
 extern float g_edgeSurfDeltaStrafe;  // 0 = straight press into the face, else air strafe turning this many deg a tick (0-15)

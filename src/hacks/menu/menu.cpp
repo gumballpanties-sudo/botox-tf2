@@ -1928,6 +1928,8 @@ static void Page_MovementMain()
             ImGui::OptionPopup("edge surf settings", [&]() {
                 ImGui::Label("edge surf keybind");
                 ImGui::Keybind("edge surf key", &g_edgeSurfKey, &g_edgeSurfMode);
+                ImGui::Label("steer and follow corners");
+                ImGui::Keybind("edge surf steer key", &g_edgeSurfSteerKey, &g_edgeSurfSteerMode);
                 SliderF("reach##esurfreach", &g_edgeSurfReach, 0.1f, 32.f, "%.1f u");
                 SliderF("lead range##esurfrange", &g_edgeSurfRange, 8.f, 512.f, "%.0f u");
                 // 0 = straight press into the wall, else air strafe toward it turning this many degrees a tick
@@ -1952,6 +1954,8 @@ static void Page_MovementMain()
             ImGui::OptionPopup("pixel surf settings", [&]() {
                 ImGui::Label("pixel surf keybind");
                 ImGui::Keybind("pixel surf key", &g_pixelSurfKey, &g_pixelSurfMode);
+                ImGui::Label("steer and follow corners");
+                ImGui::Keybind("pixel surf steer key", &g_psSteerKey, &g_psSteerMode);
                 // route calc's pixel surf horizon only
                 SliderI("route predict ticks", &g_pixelSurfPredictTicks, 1, 32);
                 ImGui::Combo("wall strafe gain##ps", &g_psWallStrafe,
@@ -2002,6 +2006,11 @@ static void Page_MovementMain()
                 ImGui::Label("texture bug keybind");
                 ImGui::Keybind("texture bug key", &g_textureBugKey, &g_textureBugMode);
                 ImGui::Combo("style##tbstyle", &g_tbStyle, "cumidere\0botox\0");
+                if (g_tbStyle == 1)
+                {
+                    ImGui::Label("steer and follow corners");
+                    ImGui::Keybind("texture bug steer key", &g_tbSteerKey, &g_tbSteerMode);
+                }
                 ImGui::Checkbox("ride assist##tbcalign", &g_tbcAlign);   // cumidere misc_auto_align, both styles
                 if (g_tbStyle == 0)
                 {

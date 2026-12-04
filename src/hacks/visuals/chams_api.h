@@ -54,6 +54,7 @@ int  ModelGlow_ViewmodelRef(int vmKind);   // visuals.cpp ViewmodelDrawKind -> s
 void ModelGlow_Stamp(int ref);             // h_DrawModelExecute around the live gun draw: ref, then 0 = stencil off
 void ModelGlow_ViewmodelPass();            // screenfx.cpp ViewDrawFade, after the gun passes: queue the glow / outline
 void ModelGlow_RenderDropped();            // screenfx.cpp post slot, right before Glow_Render: stamp + queue (read + clear)
+void ModelGlow_RenderBuildings();          // same slot, after RenderDropped: building glow / stencil
 
 // IVModelRender::ForcedMaterialOverride (slot 1), installed by thread.cpp. The engine's own
 // overrides (invuln, burning, ...) are dropped while Glow_Rendering so the glow material stays.

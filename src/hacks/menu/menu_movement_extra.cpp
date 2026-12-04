@@ -416,12 +416,19 @@ void Menu_Movement_Recorder()
         }
         ImGui::Checkbox("original playback viewangles", &g_recLockVa);
         ImGui::Combo("playback yaw", &g_recYaw, "original\0left\0right\0backwards\0spinning\0");
+        if (g_recYaw != 0)
+        {
+            ImGui::Label("fake viewangle");
+            ImGui::Keybind("recorder fake view key", &g_recKeyFakeView, &g_recKeyFakeViewMode);
+            ImGui::SliderFloat("fake view blend##recorder", &g_recFakeBlend, 0.f, 1.f, g_recFakeBlend > 0.01f ? "%.2f s" : "off");
+        }
         if (g_recYaw == 4)
             ImGui::SliderFloat("spin speed##recorder", &g_recSpinSpeed, -1800.f, 1800.f, "%.0f deg/s");
         ImGui::SliderFloat("smooth start##recorder", &g_recSmoothStart, 0.f, 3.f, g_recSmoothStart > 0.01f ? "%.2f s" : "off");
         ImGui::SliderFloat("smooth end##recorder", &g_recSmoothEnd, 0.f, 3.f, g_recSmoothEnd > 0.01f ? "%.2f s" : "off");
         ImGui::Checkbox("lock while aiming to position", &g_recLockGoingToStart);
         ImGui::Checkbox("stop playback on movement", &g_recStopOnMove);
+        ImGui::Checkbox("record after interrupt", &g_recTakeOverRec);
         ImGui::Checkbox("force same weapons", &g_recForceWeapon);
 
         // press actions: a style (always on / toggle) would fire them on every menu close

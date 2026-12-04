@@ -2042,6 +2042,7 @@ static bool __fastcall h_DoPostScreenSpaceEffects(void* thisptr, const void* set
     // dropped weapon glow (aim/visuals/chams.cpp): stamp, read and zero its low-bit refs BEFORE the player
     // marks -- its clear would otherwise wipe player 1 / 2 under a gun, and the engine glow halo below tests == 0
     if (!g_eject) ModelGlow_RenderDropped();
+    if (!g_eject) ModelGlow_RenderBuildings();   // same band, own refs (0x56 / 0x57), queued after the dropped clear
 
     if (!g_eject) Glow_Render();
 

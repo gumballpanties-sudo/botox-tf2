@@ -203,6 +203,45 @@ inline float RecYawOffset(int mode, size_t frameCount, size_t idx, float smoothE
     return m < 1.f ? base : base * RecSmoothstep((n - i) / m);
 }
 
+// Fake viewangle bind blend: the yaw offset's weight eases to the bind (1 on, 0 off) over dur s of
+// realtime. The 360 wrap k is fixed for the whole blend: a spin offset (thousands of degrees) is
+// never scaled whole (would sweep turns) and never re-wrapped mid blend (would jump at +-180).
+// New playback (playT0 changed) = snap to the bind, no blend.
+struct RecFakeBlend
+{
+    bool on = true;
+    float t0 = -1e30f, w0 = 1.f, k = 0.f, playT0 = -1e30f;
+
+    float Weight(float now, float dur) const
+    {
+        const float target = on ? 1.f : 0.f;
+        if (dur <= 0.01f || now - t0 >= dur) return target;
+        return w0 + (target - w0) * RecSmoothstep((now - t0) / dur);
+    }
+
+    float Apply(float offset, bool want, float now, float dur, float playT0Now)
+    {
+        if (playT0Now != playT0)
+        {
+            playT0 = playT0Now;
+            on = want;
+            t0 = -1e30f;
+        }
+        else if (want != on)
+        {
+            const float w = Weight(now, dur);
+            if (w <= 0.f || w >= 1.f) k = std::round(offset / 360.f);   // settled: free to re-wrap, no jump
+            w0 = w;
+            t0 = now;
+            on = want;
+        }
+        const float w = Weight(now, dur);
+        if (w >= 1.f) return offset;
+        if (w <= 0.f) return 0.f;
+        return (offset - k * 360.f) * w;
+    }
+};
+
 // botox 11-17 approach_wish on TF2's WalkMove (tf_gamemovement.cpp:1751). Old P steer (20 x
 // distance) crossed the spot mid stride and started the replay from the wrong speed. Ground
 // accelerate is a speed command along the wish dir (v.dir -> min(v.dir + step, wish); TF2 lifts

@@ -137,9 +137,6 @@ void Aim_GoombaStickyDiag(int& n, int& armed, float& nearest, int& pipes, int& m
 
 float Aim_GoombaStickyKick(const gmb::Body& tMe, bool bDucked)
 {
-	static auto tf_grenadelauncher_livetime = H::ConVars.FindVar("tf_grenadelauncher_livetime");
-	static auto tf_sticky_radius_ramp_time = H::ConVars.FindVar("tf_sticky_radius_ramp_time");
-	static auto tf_sticky_airdet_radius = H::ConVars.FindVar("tf_sticky_airdet_radius");
 	s_tStk = {};
 	if (!H::Entities.GetLocal())
 		return -1.f;
@@ -171,16 +168,9 @@ float Aim_GoombaStickyKick(const gmb::Body& tMe, bool bDucked)
 		s_tStk.armed++;
 		s_tStk.nearest = (std::min)(s_tStk.nearest, (GV(pBomb->GetAbsOrigin()) - tMe.org).Len());
 
-		float flRadius = 146.f;
-		if (!pBomb->m_bTouched() && tf_grenadelauncher_livetime && tf_sticky_radius_ramp_time && tf_sticky_airdet_radius)
-		{
-			const float flLive = tf_grenadelauncher_livetime->GetFloat(), flRamp = tf_sticky_radius_ramp_time->GetFloat();
-			flRadius *= Math::RemapVal(I::GlobalVars->curtime - pBomb->m_flCreationTime(), flLive, flLive + flRamp, tf_sticky_airdet_radius->GetFloat(), 1.f);
-		}
-		flRadius = SDK::AttribHookValue(flRadius, "mult_explosion_radius", pWeapon);
-		const float flDmg = pBomb->m_flDamage() > 0.f ? pBomb->m_flDamage() : Gmb_BlastDamage(pWeapon, 120.f);
-
-		const gmb::V v = gmb::SelfStickyPush(GV(pBomb->GetAbsOrigin()), tMe, flDmg, flRadius, bDucked);
+		// on us: fixed 146 radius + launcher base damage (gmb::SelfStickyPush), no air ramp / mult_dmg
+		const float flDmg = pWeapon->GetDamage(false) > 0.f ? pWeapon->GetDamage(false) : 120.f;
+		const gmb::V v = gmb::SelfStickyPush(GV(pBomb->GetAbsOrigin()), tMe, flDmg, bDucked);
 		if (v.x != 0.f || v.y != 0.f || v.z != 0.f)
 		{
 			bAny = true;

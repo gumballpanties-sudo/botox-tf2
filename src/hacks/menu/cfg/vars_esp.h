@@ -36,6 +36,43 @@ inline bool  g_esxDroppedGlow = false;                                  // m_dro
 inline float g_esxDroppedGlowVisColor[4]   = { 1.f, 1.f, 1.f, 153 / 255.f };
 inline float g_esxDroppedGlowInvisColor[4] = { 114 / 255.f, 155 / 255.f, 221 / 255.f, 153 / 255.f };
 
+// ---- building glow / stencil (aim/visuals/chams.cpp ModelGlow_RenderBuildings, model glow pass), one look
+// per esp side, set in that side's settings popup; visible / behind wall colours ----
+struct BldLook
+{
+	bool  glow = false;
+	float glowVisColor[4]        = { 1.f, 1.f, 1.f, 153 / 255.f };
+	float glowInvisColor[4]      = { 114 / 255.f, 155 / 255.f, 221 / 255.f, 153 / 255.f };
+	float glowVisOuterColor[4]   = { 0.f, 0.f, 0.f, 1.f };
+	float glowInvisOuterColor[4] = { 0.f, 0.f, 0.f, 1.f };
+	bool  glowGradient = false;
+	float glowGradientInner = 60.f;
+	bool  glowNormalBlend = false;
+	float glowThickness = 15.f;
+	bool  glowWave = false;
+	float glowWaveColor[4] = { 1.f, 1.f, 1.f, 1.f };
+	float glowWaveSpeed = 0.5f;
+	float glowWaveSize = 0.35f;
+	float glowWaveStrength = 0.8f;
+	float glowWaveAngle = 0.f;
+	bool  glowWaveFollow = true;                                // wave rides each building, not the screen
+	bool  glowPulse = false;
+	float glowPulseSpeed = 1.f;
+	float glowPulseMin = 35.f;
+	bool  stencil = false;
+	float stencilVisColor[4]   = { 1.f, 1.f, 1.f, 1.f };
+	float stencilInvisColor[4] = { 114 / 255.f, 155 / 255.f, 221 / 255.f, 1.f };
+	float stencilThickness = 1.5f;
+	bool  stencilWave = false;
+	float stencilWaveColor[4] = { 1.f, 1.f, 1.f, 1.f };
+	float stencilWaveSpeed = 0.5f;
+	float stencilWaveSize = 0.35f;
+	float stencilWaveStrength = 0.8f;
+	float stencilWaveAngle = 0.f;
+	bool  stencilWaveFollow = true;
+};
+inline BldLook g_bldEnemy, g_bldTeam;
+
 inline bool  g_esxThrown = false;                                       // m_thrown_objects
 inline bool  g_esxThrownName = false;
 inline float g_esxThrownNameColor[4] = { 1.f, 1.f, 1.f, 1.f };

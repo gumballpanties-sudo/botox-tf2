@@ -605,6 +605,51 @@ static bool ESurf_Online(void* pLocal, UserCmd_t* cmd, bool& pinned, bool& held)
                      ramp ? 1 : 0, s_slide.m.act, s_prePredVel.Length2D(), s_prePredVel.z);
         }
     }
+    /* NOT botox ( botox's steer key is ps + tb only ): the steer key on a ride we sent a pin for. surf_steer.h picks the heading that keeps
+       the feet pin over its look ahead ( your keys first, then the ledge face's tangents ), exact axial 450 like tb's. flat core only */
+    bool steered = false;
+    UserCmd_t steer_cmd{};
+    if (key && !ramp && !walk && FeatKey(g_edgeSurfSteerKey, g_edgeSurfSteerMode) && fabsf(s_prePredVel.z - pin) < as::k_pinTol
+        && s_esurfPinCmd == cn - 1 && s_prePredVel.Length2D() >= 1.f) {
+        const Vec3 v0        = s_prePredVel;
+        const bool dk        = r.own ? r.mv.duck : (s_prePredFlags & FL_DUCKING) != 0;
+        const float wish_yaw = in.wx != 0.f || in.wy != 0.f ? atan2f(in.wy, in.wx) * n_es::k_rad : atan2f(v0.y, v0.x) * n_es::k_rad;
+        const float wall_yaw = s_mem.pick_ok ? atan2f(-s_mem.pick.n.y, -s_mem.pick.n.x) * n_es::k_rad : wish_yaw;
+        const int horizon    = surf_steer::look_ticks(v0.Length2D(), w.k_acc * (std::min)(w.max_speed, n_es::k_wish_max * w.crop));
+        n_es::mv_t base_mv{};
+        base_mv.duck = dk;
+        const auto heading_cmd = [&](const float yaw) {
+            UserCmd_t c = w.cmd_of(base_mv);
+            surf_steer::set_heading(yaw, c.viewangles.y, c.forwardmove, c.sidemove);
+            return c;
+        };
+        const auto probe = [&](const float yaw, const float follow_yaw) {
+            if (tbx::SimsLeft() < horizon + 8)
+                return surf_steer::lost;
+            w.reset();
+            for (int i = 0; i < horizon; ++i) {
+                UserCmd_t c = heading_cmd(i ? follow_yaw : yaw);
+                tbx::Simulate(pLocal, &c);
+                ++w.sims;
+                const n_es::st_t q = w.read();
+                if (q.ground || !q.walk || fabsf(q.v.z - pin) >= as::k_pinTol || sqrtf(q.v.x * q.v.x + q.v.y * q.v.y) < 1.f)
+                    return surf_steer::lost;
+            }
+            const n_es::st_t q = w.read();
+            return surf_steer::progress(wish_yaw, q.v.x, q.v.y);
+        };
+        float chosen = 0.f;
+        steered = surf_steer::find(wish_yaw, wall_yaw, probe, chosen, wall_yaw);
+        w.reset();
+        if (steered) {
+            steer_cmd = heading_cmd(chosen);
+            r.own = r.pin = true;
+        }
+        static float s_last = FLT_MAX;
+        if (debug && (steered ? chosen : -FLT_MAX) != s_last)
+            DebugLog("ESURF: turn ok=%d yaw=%.2f wish=%.2f wall=%.2f look=%d xy=%.1f", steered ? 1 : 0, chosen, wish_yaw, wall_yaw, horizon, v0.Length2D());
+        s_last = steered ? chosen : -FLT_MAX;
+    }
     const n_es::mem_t& mm = ramp ? s_slide.m : s_mem;
     /* drawn: the ramp's read when it owns, or when it alone picked something */
     const bool rviz = ramp || (!r.own && s_slide.rp.ok && s_slide.m.cmd == cn && s_slide.m.pick_ok && !s_mem.pick_ok);
@@ -620,7 +665,7 @@ static bool ESurf_Online(void* pLocal, UserCmd_t* cmd, bool& pinned, bool& held)
         s_esurfWalkHold = 0;
         return false;
     }
-    const UserCmd_t c = w.cmd_of(r.mv);
+    const UserCmd_t c = steered ? steer_cmd : w.cmd_of(r.mv);
     cmd->forwardmove  = c.forwardmove;
     cmd->sidemove     = c.sidemove;
     cmd->buttons      = c.buttons;

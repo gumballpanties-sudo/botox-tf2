@@ -31,11 +31,15 @@ inline bool  g_recClipperBox       = true;
 inline float g_recClipStopDelay    = 0.25f;   // s at rest that ends a clip
 inline float g_recClipMax          = 60.f;    // s, longer = front cut ("cut")
 inline bool  g_recStopOnMove       = false;   // fresh WASD/jump/duck press = take over
+inline bool  g_recTakeOverRec      = false;   // stopped playback goes on recording
 inline bool  g_recForceWeapon      = true;
 inline int   g_recYaw              = 0;       // original / left / right / backwards / spinning
 inline float g_recSpinSpeed        = 360.f;   // deg/s
 inline float g_recSmoothStart      = 0.f;     // s
 inline float g_recSmoothEnd        = 0.f;     // s
+inline int   g_recKeyFakeView      = 0;       // fake viewangle bind: off = recorded view
+inline int   g_recKeyFakeViewMode  = 0;       // 0 always on, 1 hold, 2 toggle
+inline float g_recFakeBlend        = 0.25f;   // s, fake view bind on/off blend
 // press actions (no style: always on / toggle would fire them on every menu close)
 inline int g_recKeyStartRec = 0, g_recKeyStopRec = 0, g_recKeySave = 0, g_recKeyStartPlay = 0,
            g_recKeyStopPlay = 0, g_recKeyClear = 0, g_recKeyClip = 0;

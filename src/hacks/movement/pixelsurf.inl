@@ -17,6 +17,7 @@
 // s_psAirDuckHeld (the duck latch), s_pixelSurfTicks (the ride timer), s_psRidingNow, s_psEv.
 
 #include "airstuck_pure.h"
+#include "surf_steer.h"   // botox surf_steer.h 1:1: steer key heading pick ( ps + tb + edge surf )
 
 // TRACE_EVERYTHING_FILTER_PROPS with no entity ever accepted = world brushes only (botox
 // c_trace_filter_world / c_trace_filter_trace_type_everything_filter_props). Shared with airstuck.inl
@@ -106,6 +107,22 @@ static bool PsWallTouch(void* pLocal, Vec3& normal, const Vec3& from)
     return best < 1.f;
 }
 static bool PsWallTouch(void* pLocal, Vec3& normal) { return PsWallTouch(pLocal, normal, EntV3(pLocal, g_offOrigin)); }
+/* botox ps_wall_touches' second face ( steer key ): another vertical face touched with the same 4 probes, not `first` ( corner ) */
+static bool PsWallSecond(void* pLocal, const Vec3& first, Vec3& normal)
+{
+    const Vec3 from = EntV3(pLocal, g_offOrigin), mins = EntV3(pLocal, g_offMins), maxs = EntV3(pLocal, g_offMaxs);
+    const float dx[4] = { 0.05f, -0.05f, 0.f, 0.f }, dy[4] = { 0.f, 0.f, 0.05f, -0.05f };
+    TraceFilterWorldProps fil; fil.Setup(pLocal);
+    for (int k = 0; k < 4; k++) {
+        GameTrace_t tr{};
+        TraceHull(from, Vec3(from.x + dx[k], from.y + dy[k], from.z), mins, maxs, MASK_PLAYERSOLID, &fil, &tr);
+        if (tr.DidHit() && !tr.startsolid && tr.plane.normal.z == 0.f && tr.plane.normal.x * first.x + tr.plane.normal.y * first.y < 0.98f) {
+            normal = tr.plane.normal;
+            return true;
+        }
+    }
+    return false;
+}
 
 /* botox movement.cpp:456-475: auto align off = pixel surf finds its own wall ( 16 x 1u hull rays ) */
 static void PsWallDetectFallback(void* pLocal)
@@ -210,14 +227,17 @@ static void PixelSurfImpl(void* pLocal, UserCmd_t* cmd)
         return found;
     };
 
-    const auto keeps_pin = [&]() {
+    Vec3 kp_v{};   // last simmed velocity of keeps_pin ( steer scores off it )
+    const auto keeps_pin = [&](const int horizon = 2, const UserCmd_t* follow = nullptr) {
         RestoreToFrame(frame);
         const int base = EntI(pLocal, g_offTickBase);
         bool ok        = true;
-        for (int z = 0; z < 2 && ok; z++) {
+        for (int z = 0; z < horizon && ok; z++) {
             EntSetI(pLocal, g_offTickBase, base + z);
-            Pred_Simulate(pLocal, cmd);
-            ok = !(EntI(pLocal, g_offFlags) & FL_ONGROUND) && pinned(EntV3(pLocal, g_offVelocity));
+            UserCmd_t step = z && follow ? *follow : *cmd;
+            Pred_Simulate(pLocal, &step);
+            kp_v = EntV3(pLocal, g_offVelocity);
+            ok = !(EntI(pLocal, g_offFlags) & FL_ONGROUND) && EntMoveType(pLocal) == MOVETYPE_WALK && pinned(kp_v);
         }
         RestoreToFrame(frame);
         return ok;
@@ -227,7 +247,37 @@ static void PixelSurfImpl(void* pLocal, UserCmd_t* cmd)
     const auto hold      = [&]() -> int {
         RestoreToFrame(frame);
         Vec3 n{};
-        if (!keys_free || !PsWallTouch(pLocal, n))
+        const bool touch = keys_free && PsWallTouch(pLocal, n);
+        /* botox steer key: pick the heading ( your keys first, then the wall / next face tangents ) that keeps the pin 3 ticks and
+           gains most toward your keys ( none down = your velocity ). follows a corner onto the next face ( surf_steer.h ) */
+        if (FeatKey(g_psSteerKey, g_psSteerMode) && keys_free && pinned(s_prePredVel) && (latched || touch)) {
+            const Vec3& vel      = s_prePredVel;
+            const float wish_yaw = (s_rawFwd != 0.f || s_rawSide != 0.f)
+                ? cmd->viewangles.y + RAD2DEGF(atan2f(-s_rawSide, s_rawFwd))
+                : RAD2DEGF(atan2f(vel.y, vel.x));
+            const float wall_yaw = touch ? RAD2DEGF(atan2f(-n.y, -n.x)) : wish_yaw;
+            Vec3 next_normal{};
+            float next_yaw = wall_yaw;
+            if ((touch && PsWallSecond(pLocal, n, next_normal)) || (PsWallAhead(pLocal, 3, &next_normal) && fabsf(next_normal.z) < 0.05f))
+                next_yaw = RAD2DEGF(atan2f(-next_normal.y, -next_normal.x));
+            const float fwd = cmd->forwardmove, side = cmd->sidemove;
+            const auto probe = [&](const float yaw, const float follow_yaw) {
+                if (TbBudgetExpired())
+                    return surf_steer::lost;
+                surf_steer::set_heading(yaw, cmd->viewangles.y, cmd->forwardmove, cmd->sidemove);
+                UserCmd_t follow = *cmd;
+                surf_steer::set_heading(follow_yaw, follow.viewangles.y, follow.forwardmove, follow.sidemove);
+                return keeps_pin(3, &follow) ? surf_steer::progress(wish_yaw, kp_v.x, kp_v.y) : surf_steer::lost;
+            };
+            float chosen = 0.f;
+            if (surf_steer::find(wish_yaw, wall_yaw, probe, chosen, next_yaw)) {
+                surf_steer::set_heading(chosen, cmd->viewangles.y, cmd->forwardmove, cmd->sidemove);
+                return 6;
+            }
+            cmd->forwardmove = fwd;
+            cmd->sidemove    = side;
+        }
+        if (!touch)
             return 0;
         const float fwd = cmd->forwardmove, side = cmd->sidemove;
         const float y   = DEG2RADF(cmd->viewangles.y);
@@ -283,7 +333,7 @@ static void PixelSurfImpl(void* pLocal, UserCmd_t* cmd)
     };
     const auto log_hold = [&](const int by) {
         if (by != s_psLastBy)
-            DebugLog("PSU: hold by=%s fwd=%.0f side=%.0f vz=%.2f", by == 0 ? "none" : by == 1 ? "keys" : by == 2 ? "wish" : by == 3 ? "wall" : "gain",
+            DebugLog("PSU: hold by=%s fwd=%.0f side=%.0f vz=%.2f", by == 0 ? "none" : by == 1 ? "keys" : by == 2 ? "wish" : by == 3 ? "wall" : by == 6 ? "steer" : "gain",
                      cmd->forwardmove, cmd->sidemove, s_prePredVel.z);
         s_psLastBy = by;
     };
