@@ -326,7 +326,9 @@ static LONG CALLBACK Veh(EXCEPTION_POINTERS* ep)
 // ---- spans ---------------------------------------------------------------------------------
 // Per-tag max / sum / count since the last summary. Written from the game thread and the render
 // thread without a lock: a torn number costs one odd figure in a diagnostic line.
-struct Span { const char* tag; double maxMs, sumMs; long n; };
+// frameMs = worst run since the last main-thread frame: HITCH lines blame THAT frame, not the
+// window max (that one repeated a stale 500 ms vgui/runframe under every later hitch).
+struct Span { const char* tag; double maxMs, sumMs; long n; double frameMs; };
 static constexpr int k_spans = 48;   // was 32: every main-thread hook carries one now
 static Span s_span[k_spans];
 static int  s_spanCount = 0;
@@ -337,8 +339,9 @@ void CrashLog_Span(const char* tag, double ms)
     if (!tag) return;
     int i = 0;
     for (; i < s_spanCount; ++i) if (s_span[i].tag == tag) break;
-    if (i == s_spanCount) { if (i >= k_spans) return; s_span[i] = { tag, 0, 0, 0 }; ++s_spanCount; }
+    if (i == s_spanCount) { if (i >= k_spans) return; s_span[i] = { tag, 0, 0, 0, 0 }; ++s_spanCount; }
     if (ms > s_span[i].maxMs) s_span[i].maxMs = ms;
+    if (ms > s_span[i].frameMs) s_span[i].frameMs = ms;
     s_span[i].sumMs += ms; ++s_span[i].n;
 }
 CrashSpan::CrashSpan(const char* t) : tag(t), t0(0)
@@ -360,23 +363,30 @@ static constexpr int    k_maxSummaries = 1080;
 
 // The 4 worst single runs this window. Spans nest (overlay/build holds ov/*), so the one
 // worst span is always the parent -- the runners-up name the child that made it slow.
-static void PrintTopSpans()
+// frame = true: this frame's runs only (HITCH), plus how much of the gap no span covers.
+static void PrintTopSpans(bool frame = false, double gapMs = 0)
 {
+    const auto v = [frame](int i) { return frame ? s_span[i].frameMs : s_span[i].maxMs; };
     int top[4] = { -1, -1, -1, -1 };
     for (int i = 0; i < s_spanCount; ++i)
         for (int k = 0; k < 4; ++k)
-            if (top[k] < 0 || s_span[i].maxMs > s_span[top[k]].maxMs) {
+            if (top[k] < 0 || v(i) > v(top[k])) {
                 for (int j = 3; j > k; --j) top[j] = top[j - 1];
                 top[k] = i;
                 break;
             }
     char line[256]; int n = 0; line[0] = '\0';
-    for (int k = 0; k < 4 && top[k] >= 0 && s_span[top[k]].maxMs >= 0.5; ++k) {
-        const int w = _snprintf(line + n, sizeof(line) - n - 1, "%s%s %.1f", n ? ", " : "", s_span[top[k]].tag, s_span[top[k]].maxMs);
+    for (int k = 0; k < 4 && top[k] >= 0 && v(top[k]) >= 0.5; ++k) {
+        const int w = _snprintf(line + n, sizeof(line) - n - 1, "%s%s %.1f", n ? ", " : "", s_span[top[k]].tag, v(top[k]));
         if (w <= 0) break;
         n += w; line[n] = '\0';
     }
-    Out("   spans: %s", n ? line : "(all < 0.5 ms)");
+    // spans nest, so the top one alone bounds what dll code ran; the rest of the gap is the engine
+    // (map load, vgui, material / sound loads) or a path with no span
+    if (frame && gapMs > 0)
+        Out("   spans: %s | unspanned ~%.0f ms", n ? line : "(all < 0.5 ms)", gapMs - (top[0] >= 0 ? v(top[0]) : 0.0));
+    else
+        Out("   spans: %s", n ? line : "(all < 0.5 ms)");
 }
 
 // Every 10 s: the window's stutter frames + the spans that stood out. Caller holds nothing.
@@ -435,6 +445,8 @@ void CrashLog_Frame()
         s_window = now; s_stutterFrames = 0; s_worstFrame = 0;
     }
 
+    // this frame's span maxima are read below (hitch) and then dropped either way
+    struct FrameReset { ~FrameReset() { for (int i = 0; i < s_spanCount; ++i) s_span[i].frameMs = 0; } } _reset;
     if (s_hitches >= k_maxHitches) return;
     if (ms < (double)k_hitchMs) return;
     ++s_hitches;
@@ -446,7 +458,7 @@ void CrashLog_Frame()
     Out("[%02d:%02d:%02d] HITCH %.0f ms on the main thread (vgui frame gap)",
         t.wHour, t.wMinute, t.wSecond, ms);
     PrintMarks();
-    PrintTopSpans();   // worst runs so far this 10 s window: one near `ms` is the culprit
+    PrintTopSpans(true, ms);   // runs inside this gap only
     if (s_hitches == k_maxHitches) Out("   (hitch cap reached -- no further hitch lines)");
     LeaveCriticalSection(&s_cs);
 }

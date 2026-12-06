@@ -9,6 +9,7 @@ inline int   g_dofQuality     = 2;       // tap ceiling 16 << n (16/32/64/128)
 inline bool  g_dofDebugDepth  = false;   // show depth: linear depth, white at g_dofDebugWhite
 inline float g_dofDebugWhite  = 2000.f;
 inline bool  g_dofDebugNear   = false;   // show near bleed: the blurred near coc field
+inline float g_dofAspect      = 0.f;     // + = wide, - = tall ( same rule as g_bloomAspect )
 
 // shared depth source: z swap ("universal depth", botox m_depth_force_live)
 inline bool  g_fxUniversalDepth = false;

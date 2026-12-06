@@ -16,6 +16,7 @@
 //   c3 = bokeh highlight boost, bokeh threshold, edge softness, 1/near ramp
 //   c4 = tap ceiling (quality: 16/32/64/128), show depth, its white point (units), -
 //   c5 = near bleed chain on, taps per pixel of radius, -, -
+//   c6 = aspect tap scale x, y ( 1 = round, only shrinks ), -, -
 
 // the loop's hard bound; c4.x is the ceiling the "quality" combo picks under it
 #define TAPS 128
@@ -33,6 +34,7 @@ float4 c1 : register(c1);
 float4 c3 : register(c3);
 float4 c4 : register(c4);
 float4 c5 : register(c5);
+float4 c6 : register(c6);
 
 float linear_z(float d) { return (c0.x * c0.y) / (c0.y - d * (c0.y - c0.x)); }
 
@@ -109,7 +111,7 @@ float4 main(float2 uv : TEXCOORD0) : COLOR0
         // the offset is built from it rather than the other way round
         float rpx = pow(fi * invN, 0.35) * radius;
 
-        float2 off = dir * (rpx * c1.zw);
+        float2 off = dir * (rpx * c1.zw * c6.xy);
 
         // ONE fetch. Colour and the tap's own signed coc arrive together.
         float4 s  = tex2Dlod(sPrepared, float4(uv + off, 0, 0));

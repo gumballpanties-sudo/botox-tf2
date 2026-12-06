@@ -20,6 +20,7 @@
 #include "visuals/scope_fov.h"
 #include "visuals/hud_aim.h"   // botox hud group data, collected in IEngineVGui_Paint
 #include "../lua/lua.h"   // lua create_move / pre_prediction
+#include "../../hooks/crashlog.h"   // CrashSpan: stutter probe on CreateMove + net update stores
 
 // Remove interp targets: remote players + the viewmodel. Amalgam hits every non-local entity;
 // projectiles / props / the local player model stay smooth here.
@@ -735,6 +736,9 @@ MAKE_HOOK(CHLClient_CreateMove, U::Memory.GetVirtual(I::Client, 21), void,
 {
 	CALL_ORIGINAL(rcx, sequence_number, input_sample_frametime, active);
 
+	// stutter probe: movement.cpp's own cm/move span sits in h_CreateMove, never installed while
+	// this hook owns CreateMove -- so the per-tick cost was in no span at all
+	CrashSpan _sAll("cm/all");
 	auto pLocal = H::Entities.GetLocal();
 	auto pWeapon = H::Entities.GetWeapon();
 	if (!pLocal)
@@ -748,14 +752,14 @@ MAKE_HOOK(CHLClient_CreateMove, U::Memory.GetVirtual(I::Client, 21), void,
 	UpdateInfo(pLocal, pWeapon, pCmd);
 	F::Backtrack.BeginCommand(pCmd, pLocal);   // botox create_move_proxy: server tick before anything shoots
 	ScopeFOV::Run(pLocal);
-		Movement_RunGuarded(reinterpret_cast<UserCmd_t*>(pCmd)); // dih movement pipeline, in Misc.RunPre's slot
+	{ CrashSpan _s("cm/move"); Movement_RunGuarded(reinterpret_cast<UserCmd_t*>(pCmd)); } // dih movement pipeline, in Misc.RunPre's slot
 	// botox create_move_proxy: lua pre_prediction = after movement pre, before prediction + aimbot, alive only
 	if (!G::Unload && pLocal->IsAlive())
 		g_lua.on_create_move(pCmd, pSendPacket, true);
 	// NOTE: EnginePrediction.Start is called inside F::Ticks.Start (and paired with the single
 	F::Ticks.Start(pLocal, pCmd);
 
-		F::Aimbot.Run(pLocal, pWeapon, pCmd);
+	{ CrashSpan _s("cm/aimbot"); F::Aimbot.Run(pLocal, pWeapon, pCmd); }   // incl. auto backstab
 	F::Ticks.End(pLocal, pCmd);
 		F::CritHack.Run(pLocal, pWeapon, pCmd);
 		F::NoSpread.Run(pLocal, pWeapon, pCmd);
@@ -824,6 +828,8 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 		H::Entities.Clear();
 		break;
 	case FRAME_NET_UPDATE_END:
+	{
+		CrashSpan _s("fsn/aim");   // backtrack Store = a full bone build per enemy per update
 		H::Entities.Store();
 		RemoveInterpAnims();
 		F::AimbotMelee.StoreBackstabSnapshots();   // raw records: must run before render-start interpolation
@@ -833,6 +839,7 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 		F::CritHack.Store();
 		F::Aimbot.Store();
 		break;
+	}
 	}
 }
 

@@ -6,6 +6,7 @@
     { "dofDebugDepth",    CfgEntry::BOOL,  &g_dofDebugDepth, 0 },
     { "dofDebugWhite",    CfgEntry::FLOAT, &g_dofDebugWhite, 0 },
     { "dofDebugNear",     CfgEntry::BOOL,  &g_dofDebugNear, 0 },
+    { "dofAspect",        CfgEntry::FLOAT, &g_dofAspect, 0 },
     { "fxUniversalDepth", CfgEntry::BOOL,  &g_fxUniversalDepth, 0 },
     { "mbEnable",         CfgEntry::BOOL,  &g_mbEnable, 0 },
     { "mbForward",        CfgEntry::BOOL,  &g_mbForward, 0 },

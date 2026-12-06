@@ -966,6 +966,7 @@ static void Page_VisualsScreen()
 
                 ImGui::Label("blur");
                 SliderF("max blur##depth of field", &g_dofMaxBlur, 0.f, 60.f, "%.1f px");
+                SliderF("aspect ratio##depth of field", &g_dofAspect, -1.f, 1.f, "%.2f");
                 SliderF("highlights##depth of field", &g_dofBokehBoost, 0.f, 16.f, "%.1f");
                 SliderF("highlight cutoff##depth of field", &g_dofBokehThreshold, 0.f, 1.f, "%.2f");
                 ImGui::Combo("quality##depth of field", &g_dofQuality, "16 taps\0" "32 taps\0" "64 taps\0" "128 taps\0");

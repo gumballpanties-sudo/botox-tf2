@@ -313,7 +313,7 @@ struct DofSaved
     D3DVIEWPORT9 vp;
     DWORD rs[13];
     DWORD samp[3][6];
-    float psc[6][4];   // c0..c5, every register this chain writes
+    float psc[7][4];   // c0..c6, every register this chain writes
 };
 
 static const D3DRENDERSTATETYPE k_dofRS[13] = {
@@ -343,12 +343,12 @@ static void DofSave(IDirect3DDevice9* dev, DofSaved& s)
         dev->GetTexture(u, &s.tex[u]);
         for (int i = 0; i < 6; ++i) dev->GetSamplerState(u, k_dofSamp[i], &s.samp[u][i]);
     }
-    dev->GetPixelShaderConstantF(0, s.psc[0], 6);
+    dev->GetPixelShaderConstantF(0, s.psc[0], 7);
 }
 
 static void DofRestore(IDirect3DDevice9* dev, DofSaved& s)
 {
-    dev->SetPixelShaderConstantF(0, s.psc[0], 6);
+    dev->SetPixelShaderConstantF(0, s.psc[0], 7);
     dev->SetPixelShader(s.ps);
     dev->SetVertexShader(s.vs);
     if (s.fvf) dev->SetFVF(s.fvf);
@@ -507,6 +507,14 @@ void Dof_Draw(IDirect3DDevice9* dev, IDirect3DSurface9* target,
     const float c5[4] = { nearOn ? 1.f : 0.f, density, view.zNearVm, view.zFarVm };
     dev->SetPixelShaderConstantF(5, c5, 1);
 
+    // c6.xy: aspect, botox's rule ( bloom's too ): + wide ( y taps shrink ), - tall ( x shrink ),
+    // never grows an axis so tap spacing never opens gaps. coc + smooth axes take the same scale.
+    const float aspect = (g_dofAspect < -1.f) ? -1.f : (g_dofAspect > 1.f ? 1.f : g_dofAspect);
+    const float scaleX = 1.f - std::max(-aspect, 0.f);
+    const float scaleY = 1.f - std::max(aspect, 0.f);
+    const float c6[4]  = { scaleX, scaleY, 0.f, 0.f };
+    dev->SetPixelShaderConstantF(6, c6, 1);
+
     const DWORD colourOnly = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE;
 
     // PASS ONE: the frame plus its circle of confusion, into our own A8R8G8B8 target.
@@ -519,8 +527,8 @@ void Dof_Draw(IDirect3DDevice9* dev, IDirect3DSurface9* target,
     // THE NEAR COC FIELD, two half-res draws, while the prepared frame is still the newest
     // thing in the colour target: everything after this reads the field, nothing rewrites it.
     if (nearOn) {
-        const float cocH[4] = { 1.f, 0.f, 1.f, 0.f };   // z marks the pass that unpacks the prepared alpha
-        const float cocV[4] = { 0.f, 1.f, 0.f, 0.f };
+        const float cocH[4] = { scaleX, 0.f, 1.f, 0.f };   // z marks the pass that unpacks the prepared alpha
+        const float cocV[4] = { 0.f, scaleY, 0.f, 0.f };
 
         // point, or the near mask lies on every bilinear-blended silhouette texel (fx_dof_coc.hlsl)
         dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
@@ -600,8 +608,8 @@ void Dof_Draw(IDirect3DDevice9* dev, IDirect3DSurface9* target,
         const float bleed = 1.f - edgeSoftness;
         const float amount = (maxBlur * 0.5f > 4.f) ? 4.f : maxBlur * 0.5f;
 
-        const float horizontal[4] = { 1.f, 0.f, bleed, amount };
-        const float vertical[4]   = { 0.f, 1.f, bleed, amount };
+        const float horizontal[4] = { scaleX, 0.f, bleed, amount };
+        const float vertical[4]   = { 0.f, scaleY, bleed, amount };
 
         dev->SetPixelShader(smoothShader);
         // sampler before target again, for the same reason: the two swap places

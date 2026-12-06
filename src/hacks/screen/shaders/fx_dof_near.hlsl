@@ -26,6 +26,7 @@
 //   c3 = bokeh highlight boost, bokeh threshold, -, -
 //   c4 = tap ceiling (quality), -, -, show near bleed
 //   c5 = -, taps per pixel of radius, -, -
+//   c6 = aspect tap scale x, y ( 1 = round, only shrinks ), -, -
 
 #define TAPS 128
 
@@ -41,6 +42,7 @@ float4 c2 : register(c2);
 float4 c3 : register(c3);
 float4 c4 : register(c4);
 float4 c5 : register(c5);
+float4 c6 : register(c6);
 
 float3 unpack_hdr(float3 c) { return c * rcp(1.2 - saturate(c)); }
 float3 pack_hdr(float3 c)   { return 1.2 * c * rcp(c + 1.0); }
@@ -90,7 +92,7 @@ float4 main(float2 uv : TEXCOORD0) : COLOR0
     sincos(GOLDEN_HALF + jit, sa, ca);
     float2 dir = float2(ca, sa);
 
-    float2 scale = radius * c1.zw;
+    float2 scale = radius * c1.zw * c6.xy;
 
     // centre colour NOT scaled by the field (CinematicDOF does): at 8 taps that darkened the fade
     float4 sum  = float4(unpack_hdr(mid.rgb) * 0.5, 0.5);

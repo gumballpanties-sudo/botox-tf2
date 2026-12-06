@@ -23,6 +23,14 @@ __declspec(noinline) static bool DropEvent(void* mgr, void* pEvent)
     return false;
 }
 
+// own function for the same C2712 reason as _impl below
+__declspec(noinline) static void EventNameSafe(void* pEvent, char* out, size_t n)
+{
+    out[0] = '?'; out[1] = '\0';
+    __try { if (const char* s = pEvent ? IGameEventVtbl::GetName(pEvent) : nullptr) strncpy_s(out, n, s, _TRUNCATE); }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 // body in _impl: uses __try, so the MiscHookGuard cannot live here (C2712)
 static bool __fastcall h_FireEvent_impl(void* thisptr, void* pEvent, bool bDontBroadcast)
 {
@@ -75,6 +83,9 @@ bool __fastcall h_FireEvent(void* thisptr, void* pEvent, bool bDontBroadcast)
 {
     MiscHookGuard _g;
     CrashSpan _s("ev/fire");   // skins/hats/names/killfeed/lua handlers + the engine's listeners
+    LARGE_INTEGER t0{}, t1{}, t2{}; QueryPerformanceCounter(&t0);
+    {
+    CrashSpan _o("ev/ours");   // our handlers only: ev/fire minus this = the engine's listeners
     // Skinchanger's player_death work: exorcism ghosts + the reskin's killfeed icon. Runs
     // before the filter below and regardless of it -- neither has anything to do with
     // whether the notice is shown.
@@ -85,5 +96,18 @@ bool __fastcall h_FireEvent(void* thisptr, void* pEvent, bool bDontBroadcast)
     void KillfeedCsgo_OnEvent(void*); KillfeedCsgo_OnEvent(pEvent);   // csgo killfeed (aim/visuals/killfeed_csgo.cpp); after Skins: reskin icon
     KillfeedCustom_OnEvent(pEvent);   // custom killfeed (killfeed_custom.cpp); after Skins: reskin icon
     if (pEvent && !g_eject) g_lua.on_event(pEvent);   // lua game_event + named event callbacks
-    return h_FireEvent_impl(thisptr, pEvent, bDontBroadcast);
+    }
+    // name copied BEFORE the original: the engine's FireEvent frees the event on its way out
+    char name[48]; EventNameSafe(pEvent, name, sizeof(name));
+    QueryPerformanceCounter(&t1);
+    const bool ret = h_FireEvent_impl(thisptr, pEvent, bDontBroadcast);
+    QueryPerformanceCounter(&t2);
+    // a slow event gets its name: crash.log only says ev/fire, this says which one (2.7 s seen 12-04)
+    static LARGE_INTEGER f{}; if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    const double oursMs = double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart);
+    const double engMs  = double(t2.QuadPart - t1.QuadPart) * 1000.0 / double(f.QuadPart);
+    static int s_slowNotes = 0;   // CrashLog_Note wants the caller to rate-limit
+    if (oursMs + engMs >= 20.0 && s_slowNotes++ < 200)
+        CrashLog_Note("slow event '%s': ours %.1f ms, engine %.1f ms", name, oursMs, engMs);
+    return ret;
 }
