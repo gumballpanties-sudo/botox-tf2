@@ -506,6 +506,11 @@ void Movement_RunGuarded(UserCmd_t* pCmd);
 void Movement_AirStuckLastWriter(UserCmd_t* pCmd);   // botox air_stuck_final_stamp + shot_proof, after the aimbot
 void Movement_EdgeSurfFinalStamp(UserCmd_t* pCmd);   // botox edge_surf_final_stamp, after lua
 void AutoFaNJump_Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd);   // autofanjump.cpp
+void FullBack_Run(CTFPlayer* pLocal, CUserCmd* pCmd, bool* pSendPacket);         // fullbackspeed.cpp
+extern bool g_fullBack;
+// FSN FRAME_RENDER_START writes, CPrediction_GetViewOrigin (demo recorder) reads. Both main thread
+static Vec3 s_vLiveViewOrigin = {};
+static bool s_bLiveViewOrigin = false;
 // the movement half's air stuck (airstuck.inl AS_Sync) reads the server's ack to diff its pins
 int Aim_LastCommandAck() { return I::ClientState ? I::ClientState->last_command_ack : -1; }
 
@@ -778,6 +783,8 @@ MAKE_HOOK(CHLClient_CreateMove, U::Memory.GetVirtual(I::Client, 21), void,
 	Movement_EdgeSurfFinalStamp(reinterpret_cast<UserCmd_t*>(pCmd));
 
 	AntiCheatCompatibility(pCmd, pSendPacket);
+	// last writer of angles + send flag: a flipped cmd must never be the sent one
+	FullBack_Run(pLocal, pCmd, pSendPacket);
 	LocalAnimations(pLocal, pCmd, *pSendPacket);
 
 	G::Choking = !*pSendPacket;
@@ -824,6 +831,14 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 
 	switch (curStage)
 	{
+	case FRAME_RENDER_START:
+	{	// predicted origin the screen shows this frame: CPrediction_GetViewOrigin hands it to the demo
+		auto pLocal = H::Entities.GetLocal();
+		s_bLiveViewOrigin = pLocal && pLocal->IsAlive();
+		if (s_bLiveViewOrigin)
+			s_vLiveViewOrigin = pLocal->GetAbsOrigin();
+		break;
+	}
 	case FRAME_NET_UPDATE_START:
 		H::Entities.Clear();
 		break;
@@ -934,8 +949,9 @@ MAKE_HOOK(CPrediction_GetLocalViewAngles, S::CPrediction_GetLocalViewAngles(), v
 	if (!ang)
 		return;
 	// Clean POV demos cleans the silent snap; Fake POV (Movement > FAKE POV) adds a deliberate offset.
-	// Either one wants to drive the recorded demo camera.
-	if (!Vars::Misc::Game::CleanPOVDemos.Value && !G::FakePOVActive)
+	// Either one wants to drive the recorded demo camera. Full back speed too: its flipped yaw is
+	// cmd-only, without this the demo POV spins 180 on every choked cmd.
+	if (!Vars::Misc::Game::CleanPOVDemos.Value && !G::FakePOVActive && !g_fullBack)
 		return;
 	if (!I::Prediction || I::Prediction->m_bInPrediction)
 		return;
@@ -958,6 +974,39 @@ MAKE_HOOK(CPrediction_GetLocalViewAngles, S::CPrediction_GetLocalViewAngles(), v
 		while (vAng.y < -180.f) vAng.y += 360.f;
 	}
 	*ang = vAng;
+}
+
+// ================ CPrediction::GetViewOrigin (IPrediction slot 8) ================
+// Demo recorder fills each cmdinfo's view origin from here on every server packet: right after the
+// local player took the server's origin, before re-prediction. Full back speed chokes, so the server
+// runs cmds in batches and that origin freezes then jumps -> POV demo stutters. While it is on, the
+// recorder gets the origin your screen showed last frame (FRAME_RENDER_START, predicted) instead.
+
+// slot 8 only when the vtable is laid out as IPrediction says: slot 12 must be the sig'd
+// GetLocalViewAngles, and slot 8 its same-shaped twin (GetLocalPlayer, null check, copy)
+static void* ViewOriginSlot()
+{
+	if (!I::Prediction || !S::CPrediction_GetLocalViewAngles())
+		return nullptr;
+	if (U::Memory.GetVirtual(I::Prediction, 12) != reinterpret_cast<void*>(S::CPrediction_GetLocalViewAngles()))
+		return nullptr;
+	void* pSlot = U::Memory.GetVirtual(I::Prediction, 8);
+	static const uint8_t aPrologue[] = { 0x40, 0x53, 0x48, 0x83, 0xEC };   // push rbx; sub rsp, imm8
+	return pSlot && !memcmp(pSlot, aPrologue, sizeof(aPrologue)) ? pSlot : nullptr;
+}
+
+MAKE_HOOK(CPrediction_GetViewOrigin, ViewOriginSlot(), void,
+	void* rcx, Vec3* org)
+{
+	CALL_ORIGINAL(rcx, org);
+
+	if (!org || !g_fullBack || !s_bLiveViewOrigin)
+		return;
+	if (!I::Prediction || I::Prediction->m_bInPrediction)
+		return;
+	if (!I::EngineClient || !I::EngineClient->IsRecordingDemo() || I::EngineClient->IsPlayingDemo())
+		return;
+	*org = s_vLiveViewOrigin;
 }
 
 // ================ CPrediction_RunSimulation.cpp ================

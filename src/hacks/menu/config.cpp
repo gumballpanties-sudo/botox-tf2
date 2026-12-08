@@ -461,6 +461,10 @@ static const CfgEntry kEntries[] = {
     { "miniJumpEdge",     CfgEntry::BOOL,   &g_miniJumpEdge, 0 },
     { "fastStop",         CfgEntry::BOOL,   &g_fastStop, 0 },
     { "fastAccel",        CfgEntry::BOOL,   &g_fastAccel, 0 },
+    { "fullBack",         CfgEntry::BOOL,   &g_fullBack, 0 },
+    { "fullBackKey",      CfgEntry::INT,    &g_fullBackKey, 0 },
+    { "fullBackMode",     CfgEntry::INT,    &g_fullBackMode, 0 },
+    { "fullBackChoke",    CfgEntry::INT,    &g_fullBackChoke, 0 },
     { "noPush",           CfgEntry::BOOL,   &g_noPush, 0 },
 
     // RESERVED, do not re-use: autoBackstab / backstabKey / backstabMode / backstabSilent /

@@ -623,6 +623,8 @@ bool g_miniJumpHoldDuck = false;
 bool g_miniJumpEdge = false;
 bool g_fastStop = false;    // plain on/off, no bind
 bool g_fastAccel = false;   // plain on/off, no bind
+// full back speed (aim/movement/fullbackspeed.cpp): choked cmds flip yaw, no 0.9 back cap. mode 0 = always
+bool g_fullBack = false;    int g_fullBackKey = 0;    int g_fullBackMode = 0;    int g_fullBackChoke = 2;
 bool g_noPush = false;      // skip C_TFPlayer::AvoidPlayers -- teammates stop shoving you
 // wave 2 (Aletherium): edge bug + pixel surf family
 bool g_edgeBug = false;     int g_edgeBugKey = 0;     int g_edgeBugMode = 1;

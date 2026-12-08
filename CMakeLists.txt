@@ -428,6 +428,11 @@ add_executable(goomba_test tests/goomba_test.cpp)
 # Build + run: cmake --build build --config Release --target airpogo_test && build\Release\airpogo_test.exe
 add_executable(airpogo_test tests/airpogo_test.cpp)
 
+# Gate test for full back speed (src/hacks/aim/movement/fullback_pure.h): flip keeps the wish, dodges the
+# 0.9 back clamp in a toy WalkMove, choke plan never sends a flipped cmd.
+# Build + run: cmake --build build --config Release --target fullback_test && build\Release\fullback_test.exe
+add_executable(fullback_test tests/fullback_test.cpp)
+
 # Gate test for auto bounce pure math (src/hacks/movement/autobounce_pure.h): clip/bhop crop/ttc/air step.
 # Build + run: cmake --build build --config Release --target autobounce_test && build\Release\autobounce_test.exe
 add_executable(autobounce_test tests/autobounce_test.cpp)

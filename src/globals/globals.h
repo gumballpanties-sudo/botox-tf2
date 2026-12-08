@@ -690,6 +690,7 @@ extern bool g_miniJumpHoldDuck;    // hold duck airborne after mini takeoff (rel
 extern bool g_miniJumpEdge;        // edgejump on mj: walk-off edgejump while mini jump active
 extern bool g_fastStop;    // plain on/off, no bind
 extern bool g_fastAccel;   // plain on/off, no bind
+extern bool g_fullBack;    extern int g_fullBackKey;    extern int g_fullBackMode;    extern int g_fullBackChoke;
 extern bool g_noPush;      // skip C_TFPlayer::AvoidPlayers -- teammates stop shoving you
 // wave 2 (Aletherium): edge bug + pixel surf family
 extern bool g_edgeBug;     extern int g_edgeBugKey;     extern int g_edgeBugMode;

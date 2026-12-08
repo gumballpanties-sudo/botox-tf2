@@ -2053,6 +2053,14 @@ static void Page_MovementMain()
 
         ImGui::Checkbox("fast stop", &g_fastStop);
         ImGui::Checkbox("fast accelerate", &g_fastAccel);
+        ImGui::Checkbox("full back speed", &g_fullBack);
+        if (g_fullBack)
+            ImGui::OptionPopup("full back speed settings", [&]() {
+                ImGui::Label("full back speed keybind");
+                ImGui::Keybind("full back speed key", &g_fullBackKey, &g_fullBackMode);
+                // more choke = closer to 100% (1 = 95%, 2 = 96.5%, 4 = 98%), choppier to others
+                SliderI("fake choke", &g_fullBackChoke, 1, 6);
+            }, ImVec2(200.f, -1));
         ImGui::Checkbox("no push", &g_noPush);
 
         // MENU_SLOT movement_main
