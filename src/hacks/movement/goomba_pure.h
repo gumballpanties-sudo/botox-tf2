@@ -46,6 +46,67 @@ inline float LaunchVz(float myVz, bool myFalls, float kick, float g, float dt)
     return (myFalls ? myVz - g * dt : myVz) + kick;
 }
 
+// our start for the fire cmd. A press with IN_JUMP off the floor = 289 set (tf_gamemovement.cpp:1330),
+// EXCEPT while FL_DUCKING: CheckJumpButton refuses a floor jump outright (:1221, non-scout), so a
+// crouched sticky det leaves on its kick alone and a crouched plain jump does nothing. No jump
+// press (rocket: the ARJ ctap goes later) = head waits on the floor. In the air: the arc we have.
+struct Launch { float vz0 = 0.f; bool falls = false, jumps = false; };
+inline Launch MyLaunch(bool onGround, bool ducked, bool pressesJump, float vzNow)
+{
+    if (!onGround) return { vzNow, true, false };
+    const bool j = pressesJump && !ducked;
+    return { j ? 289.f : 0.f, j, j };
+}
+
+// a landing hands them our vz, but they only leave our head again over 250 (kJumpMargin's upper
+// edge). A launch under that is a ride, never a boost: no fire (a sticky det would be wasted)
+inline bool Bounces(float launchVz) { return launchVz * 1.0075f > 250.f; }
+
+// ---- server order: who closes the gap ------------------------------------------------------
+// Each server tick runs both players' cmds one after the other, in an order the client can't see
+// (sim list + packet timing). The boost only comes when THEIR move (or their 2u ground probe)
+// puts their feet on our head. If OUR move carries our head into their feet first, TryPlayerMove
+// clips our vz on their hull and the landing after it hands them ~0. After a sticky kick we climb
+// ~15u a tick vs their ~6u fall, so a fire tick almost never works for both orders (goomba_test):
+// log 12-07 sticky 4/13, misses landed one tick late at ~233 = the order the timing didn't bet on.
+// Tick they land under the given order, -1 = we ram them first / no landing inside maxK.
+inline int OrderedContact(float gap, float theirVz, float myVz, bool myFalls, float kick, float g, float dt, int maxK, bool weFirst)
+{
+    if (gap <= 0.f || dt <= 0.f) return -1;
+    float them = gap, head = 0.f;   // their feet / our head before this tick, from our head now
+    for (int k = 1; k <= maxK; ++k)
+    {
+        const float t1 = gap + Rise(theirVz, g, dt * (float)k);
+        const float h1 = MyRise(myVz, myFalls, kick, g, dt, k);
+        if (weFirst)
+        {
+            if (h1 >= them) return -1;            // our move reaches their feet: clipped
+            if (t1 - h1 <= kTouch) return k;      // their probe / fall lands them on our new head
+        }
+        else
+        {
+            if (t1 - head <= kTouch) return k;    // they drop onto our head where it was
+            if (h1 >= t1) return -1;
+        }
+        them = t1; head = h1;
+    }
+    return -1;
+}
+
+// learned order: each sticky result is one vote. A hit = the order we bet on happened, a miss
+// that still landed = the other one. Decayed so a new target / server flips it in a few fires.
+// Seed leans they-first (log 12-07: 9 of 13 fires behaved they-first).
+struct OrderVote
+{
+    float wf = 0.5f, tf = 1.f;
+    bool WeFirst() const { return wf > tf; }
+    void Add(bool betWeFirst, bool hit)
+    {
+        wf *= 0.8f; tf *= 0.8f;
+        ((betWeFirst == hit) ? wf : tf) += 1.f;
+    }
+};
+
 inline int ContactTick(float gap, float theirVz, float myVz, bool myFalls, float g, float dt, int maxK, float kick = 0.f)
 {
     if (gap <= 0.f || dt <= 0.f) return -1;

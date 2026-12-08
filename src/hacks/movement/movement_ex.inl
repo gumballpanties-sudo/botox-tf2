@@ -156,7 +156,9 @@ static float Gmb_SimTime(void* p) { const int o = Gmb_SimOff(); return o > 0 ? *
 // boost = the vz we predicted they inherit (our launch vz / the rocket plan's score).
 // hit = they got >= half of it. (No own-vz readout: the local m_vecVelocity never showed a blast,
 // it read the 277 jump on hits of 1792) ----
-struct GmbTrack { int idx = 0, left = 0, type = 0, pred = 0, lead = 0, fireSrv = 0, landSrv = -1; float vzFire = 0.f, boost = 0.f, maxVz = -1e9f; bool sim = false; };
+struct GmbTrack { int idx = 0, left = 0, type = 0, pred = 0, lead = 0, fireSrv = 0, landSrv = -1; float vzFire = 0.f, boost = 0.f, maxVz = -1e9f; bool sim = false;
+                  int ord = -1; };   // sticky: server order bet (1 we-first, 0 they-first), -1 = none
+static gmb::OrderVote s_gmbOrder;     // sticky: learned server order (gmb::OrderedContact)
 // running totals per type since inject (a result lands up to 40 cmds after its hold ended)
 static struct { int fires = 0, hits = 0; float ratio = 0.f; } s_gmbWin[3];
 static GmbTrack s_gmbTrk;
@@ -177,9 +179,14 @@ static void Gmb_TrackLog(const GmbTrack& t, const char* tail)
     const float ratio = t.boost > 0.f ? t.maxVz / t.boost : 0.f;
     auto& w = s_gmbWin[std::clamp(t.type, 0, 2)];
     w.fires++; w.hits += hit; w.ratio += ratio;
-    DebugLog("GOOMBA: result type=%d hit=%d pred=%d land=%d lead=%d sim=%d vzFire=%.0f boost=%.0f maxVz=%.0f ratio=%.2f total=%d/%d avg=%.2f%s",
-             t.type, hit, t.pred, t.landSrv >= 0 ? t.landSrv - t.fireSrv : -99, t.lead, t.sim,
-             t.vzFire, t.boost, t.maxVz, ratio, w.hits, w.fires, w.ratio / (float)w.fires, tail);
+    const int land = t.landSrv >= 0 ? t.landSrv - t.fireSrv : -99;
+    // order vote: a hit, or a miss that still landed on us (within 2 ticks of the bet) -- a miss
+    // that landed nowhere near says nothing about the order
+    if (t.ord >= 0 && (hit || (land >= 0 && land <= t.pred + 2))) s_gmbOrder.Add(t.ord == 1, hit);
+    DebugLog("GOOMBA: result type=%d hit=%d pred=%d land=%d lead=%d sim=%d vzFire=%.0f boost=%.0f maxVz=%.0f ratio=%.2f total=%d/%d avg=%.2f ord=%d vote=%.2f/%.2f%s",
+             t.type, hit, t.pred, land, t.lead, t.sim,
+             t.vzFire, t.boost, t.maxVz, ratio, w.hits, w.fires, w.ratio / (float)w.fires,
+             t.ord, s_gmbOrder.wf, s_gmbOrder.tf, tail);
 }
 
 static void Gmb_TrackStart(int type)
@@ -223,16 +230,18 @@ int  Movement_GoombaAhead() { return s_gmbBestAhead; }   // best target's snapsh
 // k1..k4 = cmds whose best contact was that tick (k4 = 4+): a gate that never sees its fire tick
 // shows up here. onUs = target already inside our head's 2u probe at our cmd (nothing to time)
 // stk = over the hold's sticky gates: most stickies seen / armed, nearest armed one (u, 146 = stock radius)
+// duck = plain jump held off: crouched on the floor, the engine refuses it. weak = sticky det held
+// off: our launch (jump + kick) can't clear the 250 bounce (gmb::Bounces)
 static struct GmbScan { int cmds = 0, noSticky = 0, air = 0, fall = 0, gap = 0, contact = 0, over = 0, sim = 0, onUs = 0, k[4] = {};
-                        int stkN = 0, stkArmed = 0, pipes = 0, mine = 0, type = -1; float stkNear = 1e9f; } s_gmbScan;
+                        int stkN = 0, stkArmed = 0, pipes = 0, mine = 0, type = -1, duck = 0, weak = 0; float stkNear = 1e9f; } s_gmbScan;
 static void Gmb_ScanFlush()
 {
     const GmbScan& s = s_gmbScan;
     if (s.cmds)
-        DebugLog("GOOMBA S: type=%d cmds=%d noSticky=%d air=%d fall=%d gap=%d contact=%d over=%d sim=%d onUs=%d k1=%d k2=%d k3=%d k4+=%d stk=%d armed=%d near=%.0f pipes=%d mine=%d ptype=%d",
+        DebugLog("GOOMBA S: type=%d cmds=%d noSticky=%d air=%d fall=%d gap=%d contact=%d over=%d sim=%d onUs=%d k1=%d k2=%d k3=%d k4+=%d stk=%d armed=%d near=%.0f pipes=%d mine=%d ptype=%d duck=%d weak=%d",
                  g_goombaHow, s.cmds, s.noSticky, s.air, s.fall, s.gap, s.contact, s.over, s.sim, s.onUs,
                  s.k[0], s.k[1], s.k[2], s.k[3], s.stkN, s.stkArmed, s.stkNear < 1e8f ? s.stkNear : -1.f,
-                 s.pipes, s.mine, s.type);
+                 s.pipes, s.mine, s.type, s.duck, s.weak);
     s_gmbScan = {};
 }
 
@@ -279,17 +288,18 @@ static void AutoGoomba(void* pLocal, UserCmd_t* pCmd)
     const Vec3  myMins = EntV3(pLocal, g_offMins), myMaxs = EntV3(pLocal, g_offMaxs);
     const float myHead = me.z + myMaxs.z;
     const int   myTeam = EntI(pLocal, g_offTeamNum);
-    // our head after the fire cmd. Sticky (0x806) and regular jump both press IN_JUMP: off the
-    // floor that is 289 set (tf_gamemovement.cpp:1330) then ballistic, in the air the arc we
-    // have. Rocket: the ARJ ctap goes later, so until its blast the head waits on the floor
-    const bool  myFalls = !rocket || !onGround;
-    const float myVz0 = (onGround && !rocket) ? 289.f : (onGround ? 0.f : myVel.z);
+    // our head after the fire cmd (gmb::MyLaunch). Sticky (0x806) and regular jump both press
+    // IN_JUMP, which the engine refuses on the floor while FL_DUCKING
+    const gmb::Launch L = gmb::MyLaunch(onGround, EntDucking(pLocal), !rocket, myVel.z);
+    const bool  myFalls = L.falls;
+    const float myVz0 = L.vz0;
     // rocket: the ARJ decides against its own rocket flight time (up to 12 ticks for a shallow
     // pitch) plus one, and a -1500 drop covers ~22u a tick, so look well past that
     const int   maxK = rocket ? 24 + lead : 3 + lead;   // non-rocket: fire window + both prime cmds
     const int   nPath = (std::min)(maxK, kGmbPathMax);
 
     s_gmbScan.cmds++;
+    if (g_goombaHow == 2 && !L.jumps) { s_gmbScan.duck++; return; }   // crouched: the press would be refused
     // sticky: what our armed stickies add when the det cmd's PostThink sets them off, measured
     // where that cmd's movement leaves us. Nothing armed in reach = the det is only a crouch
     // jump, no boost to hand anyone: hold fire
@@ -297,7 +307,7 @@ static void AutoGoomba(void* pLocal, UserCmd_t* pCmd)
     if (g_goombaHow == 0)
     {
         gmb::Body b;
-        b.org = { me.x + myVel.x * dt, me.y + myVel.y * dt, me.z + gmb::Rise(myVz0, g, dt) };
+        b.org = { me.x + myVel.x * dt, me.y + myVel.y * dt, me.z + gmb::MyRise(myVz0, myFalls, 0.f, g, dt, 1) };
         b.half = myMaxs.x; b.hullZ = myMaxs.z - myMins.z;
         kick = Aim_GoombaStickyKick(b, (EntI(pLocal, g_offFlags) & FL_DUCKING) != 0);
         int sn = 0, sa = 0, sp = 0, sm = 0, st = -1; float snear = 1e9f;
@@ -309,8 +319,13 @@ static void AutoGoomba(void* pLocal, UserCmd_t* pCmd)
         if (kick <= 0.f) { s_gmbScan.noSticky++; return; }
     }
     const float boost = gmb::LaunchVz(myVz0, myFalls, kick, g, dt);   // what a landing on us inherits
+    // rocket scores its own blast (GoombaPlan >= 289). Jump/sticky: a launch that can't bounce them
+    // even on the best tick is a ride, keep the stickies
+    if (!rocket && !gmb::Bounces(boost)) { s_gmbScan.weak++; return; }
 
     int best = -1;
+    float bestOff = 1e9f;   // rocket: chosen target's xy offset at contact
+    float bestGap = 0.f, bestTv = 0.f;   // chosen target's feet over our head + vz at our cmd
     bool sAir = false, sFall = false, sGap = false, sContact = false, sSim = false;
     gmb::PathPt path[kGmbPathMax], now;
     for (int i = 1; i <= n; ++i)
@@ -364,8 +379,21 @@ static void AutoGoomba(void* pLocal, UserCmd_t* pCmd)
         }
         if (k < 0) continue;
         sContact = true;
-        if (best < 0 || k < best)
+        // rocket ranks by xy offset from us at contact (per axis, the hull overlap test): its plan
+        // flies only this one target, and both a landing and a blast push want them over us. The
+        // earliest z-only contact ignored xy, so a faller 200u off could win over one straight above
+        float off = 0.f;
+        if (rocket)
         {
+            const float tm = dt * (float)k;
+            const float tx = got > 0 ? path[k - 1].x : org.x + v.x * (t0 + tm);
+            const float ty = got > 0 ? path[k - 1].y : org.y + v.y * (t0 + tm);
+            off = (std::max)(fabsf(tx - (me.x + myVel.x * tm)), fabsf(ty - (me.y + myVel.y * tm)));
+        }
+        if (best < 0 || (rocket ? off < bestOff : k < best))
+        {
+            bestOff = off;
+            bestGap = got > 0 ? now.z - myHead : gap; bestTv = got > 0 ? now.vz : vz;
             best = k; s_gmbBestIdx = i; s_gmbBestVz = got > 0 ? now.vz : vz; s_gmbBestSim = got > 0;
             s_gmbBestAhead = ahead;
             s_gmbPathN = got;
@@ -380,19 +408,32 @@ static void AutoGoomba(void* pLocal, UserCmd_t* pCmd)
     if (rocket) { s_goombaRocketK = best; return; }
     s_gmbBoost = boost;
 
-    // a held jump the tick before would make the fire tick's press a refusal
-    if (gmb::ShouldPrime(best, lead)) { pCmd->buttons &= ~IN_JUMP; return; }
-    if (!gmb::ShouldFire(best, lead)) return;
+    // sticky: the kick makes us climb faster than they fall, so the landing tick depends on the
+    // server order (gmb::OrderedContact): fire for the learned order, contact tick 2 like the jump
+    // margin (tick 1 never carries the kick). Jump type keeps the combined contact (its log lands on time)
+    const bool sticky = g_goombaHow == 0;
+    const bool weFirst = s_gmbOrder.WeFirst();
+    const int  ko = sticky ? gmb::OrderedContact(bestGap, bestTv, myVz0, myFalls, kick, g, dt, 3 + lead, weFirst) : best;
+    const bool fire = sticky ? (ko >= 2 && ko <= 1 + lead) : gmb::ShouldFire(best, lead);
+    if (!fire)
+    {
+        // a held jump the tick before would make the fire tick's press a refusal. Sticky can fire a
+        // cmd or two after the combined contact reaches 2, so it keeps jump up the whole approach
+        if (gmb::ShouldPrime(best, lead) || (sticky && best <= 3 + lead)) pCmd->buttons &= ~IN_JUMP;
+        return;
+    }
+    if (sticky) s_gmbBestK = ko;   // the tracker's pred = the bet's landing tick
 
     // sticky = heroin's 0x806: det + jump + duck in one cmd off the floor (ctap sticky jump)
-    if (g_goombaHow == 0) pCmd->buttons |= IN_ATTACK2 | (onGround ? IN_JUMP | IN_DUCK : 0);
-    else                  pCmd->buttons |= IN_JUMP;
+    if (sticky) pCmd->buttons |= IN_ATTACK2 | (onGround ? IN_JUMP | IN_DUCK : 0);
+    else        pCmd->buttons |= IN_JUMP;
     s_goombaFired = true;
     s_latchUntil = rt + 0.3f;
     Gmb_TrackStart(g_goombaHow);
-    DebugLog("GOOMBA: fire type=%d contact=%d lead=%d tick=%d sim=%d kick=%.0f boost=%.0f ahead=%d rtt=%.0fms choke=%d",
+    if (sticky) s_gmbTrk.ord = weFirst ? 1 : 0;
+    DebugLog("GOOMBA: fire type=%d contact=%d lead=%d tick=%d sim=%d kick=%.0f boost=%.0f ahead=%d rtt=%.0fms choke=%d ord=%d ko=%d gap=%.1f",
              g_goombaHow, best, lead, s_gmbMyTick, s_gmbBestSim, kick, boost, s_gmbBestAhead, rtt * 1000.f,
-             srvTick > 0 ? srvTick - s_gmbSimTick[s_gmbBestIdx] : 0);
+             srvTick > 0 ? srvTick - s_gmbSimTick[s_gmbBestIdx] : 0, sticky ? (weFirst ? 1 : 0) : -1, ko, bestGap);
 }
 
 // ==== double jump strafe: scout AirDash writes velocity = wish vector (tf_gamemovement.cpp:1043,

@@ -3,9 +3,11 @@
 #include "nospread_projectile.h"
 #include "nospread_hitscan.h"
 
+extern bool g_bPogoOwnsCmd;   // autopogo.cpp: the release sims fly the exact seeded spread, don't undo it
+
 bool CNoSpread::ShouldRun(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 {
-	if (!Vars::Aimbot::General::NoSpread.Value
+	if (!Vars::Aimbot::General::NoSpread.Value || g_bPogoOwnsCmd
 		|| !pWeapon || !pLocal->CanAttack())
 		return false;
 

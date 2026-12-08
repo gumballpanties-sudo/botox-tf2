@@ -423,6 +423,11 @@ add_executable(movementex_test tests/movementex_test.cpp)
 # Build + run: cmake --build build --config Release --target goomba_test && build\Release\goomba_test.exe
 add_executable(goomba_test tests/goomba_test.cpp)
 
+# Gate test for the demo air pogo (src/hacks/aim/movement/airpogo_pure.h): push inverse, release plan,
+# step indexing, and whole chains in a toy server (latency, launch noise, step jitter) staying up 20 s.
+# Build + run: cmake --build build --config Release --target airpogo_test && build\Release\airpogo_test.exe
+add_executable(airpogo_test tests/airpogo_test.cpp)
+
 # Gate test for auto bounce pure math (src/hacks/movement/autobounce_pure.h): clip/bhop crop/ttc/air step.
 # Build + run: cmake --build build --config Release --target autobounce_test && build\Release\autobounce_test.exe
 add_executable(autobounce_test tests/autobounce_test.cpp)

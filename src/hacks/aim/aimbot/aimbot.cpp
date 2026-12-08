@@ -10,6 +10,7 @@
 #include "../movement/autorocketjump.h"
 
 void AutoPogo_Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd);
+extern bool g_bPogoOwnsCmd;   // autopogo.cpp: air pogo holds the attack keys + angles this cmd
 bool Binds_Blocked();   // render.cpp: chat / console / menu text box -- a press there is typing
 void DebugLog(const char* fmt, ...);   // dllmain.cpp
 
@@ -128,6 +129,8 @@ void CAimbot::RunMain(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 
 	F::AutoRocketJump.Run(pLocal, pWeapon, pCmd);   // Amalgam RunMain slot; driven by the auto goomba
 	AutoPogo_Run(pLocal, pWeapon, pCmd);            // autopogo.cpp, own bind
+	if (g_bPogoOwnsCmd)
+		return;                                     // auto det / aim would det or re-aim its stickies
 	if (!ShouldRun(pLocal, pWeapon))
 		return;
 
