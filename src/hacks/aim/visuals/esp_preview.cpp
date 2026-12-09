@@ -162,7 +162,7 @@ namespace
 	{
 		if (!s_ctor) s_ctor = reinterpret_cast<Ctor_t>(U::Memory.FindSignature("client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 57 41 56 41 57 48 83 EC ? 48 8B D9 E8 ? ? ? ? 33 ED"));
 		if (!s_setModelByIndex) s_setModelByIndex = reinterpret_cast<SetModelByIndex_t>(U::Memory.FindSignature("client.dll", "48 89 5C 24 ? 57 48 83 EC ? 66 89 91"));
-		if (!s_setAbsAngles) s_setAbsAngles = reinterpret_cast<SetAbsAngles_t>(U::Memory.FindSignature("client.dll", "48 89 5C 24 ? 57 48 81 EC ? ? ? ? 48 8B FA 48 8B D9 E8 ? ? ? ? F3 0F 10 83"));
+		if (!s_setAbsAngles) s_setAbsAngles = reinterpret_cast<SetAbsAngles_t>(U::Memory.FindSignature("client.dll", "48 89 5C 24 ? 57 48 81 EC ? ? ? ? 48 8B FA 48 8B D9 E8 ? ? ? ? F3 0F 10 07 0F 2E 83"));   // SetAbsAngles, 12-09 client 1e7bd0
 		return s_ctor && s_setModelByIndex && s_setAbsAngles;
 	}
 }

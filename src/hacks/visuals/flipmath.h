@@ -142,16 +142,19 @@ struct FlipHudPatch {
 };
 
 inline constexpr FlipHudPatch k_flipHudPatches[] = {
+    // 12-09 build: GetCallerPosition now negates *xpos with xorps xmm2,xmm6 (xmm6 = sign mask) right
+    // before the radius multiply and the store to [rdi] (= xpos, r9). Medic client 538a30 (+0x164),
+    // flag 544340 (+0x163). Was mulss xmm1,xmm7; xorps xmm1,xmm6; mulss xmm3,xmm7 at +0xF3 / +0xEE.
     { "damage arcs + medic callers: side",
-      "48 89 5C 24 08 57 48 83 EC 60 0F 29 74 24 50 49 8B F9 0F 29 7C 24 40 48 8B DA 0F 28 FA E8 ? ? ? ? E8 ? ? ? ? 45 33 C9",
-      0xF3, 11,
-      { 0xF3, 0x0F, 0x59, 0xCF,  0x0F, 0x57, 0xCE,  0xF3, 0x0F, 0x59, 0xDF },     // mulss xmm1,xmm7; xorps xmm1,xmm6; mulss xmm3,xmm7
-      { 0xF3, 0x0F, 0x59, 0xCF,  0x0F, 0x1F, 0x00,  0xF3, 0x0F, 0x59, 0xDF } },   //                 nop dword [rax]
+      "48 8B C4 48 89 58 08 57 48 81 EC 90 00 00 00 0F 29 70 E8 49 8B F9 0F 29 78 D8 48 8B DA 44 0F 29 40 C8 44 0F 29 48 B8 44 0F 29 50 A8 44 0F 28 D2 E8 ? ? ? ? E8 ? ? ? ? 45 33 C9",
+      0x164, 12,
+      { 0x0F, 0x57, 0xD6,  0xF3, 0x41, 0x0F, 0x59, 0xD2,  0xF3, 0x0F, 0x11, 0x17 },   // xorps xmm2,xmm6; mulss xmm2,xmm10; movss [rdi],xmm2
+      { 0x0F, 0x1F, 0x00,  0xF3, 0x41, 0x0F, 0x59, 0xD2,  0xF3, 0x0F, 0x11, 0x17 } }, // nop dword [rax]
     { "flag callouts: side",
-      "48 89 5C 24 08 57 48 83 EC 60 0F 29 74 24 50 49 8B F9 0F 29 7C 24 40 48 8B DA 0F 28 FA E8 ? ? ? ? 45 33 C9",
-      0xEE, 11,
-      { 0xF3, 0x0F, 0x59, 0xCF,  0x0F, 0x57, 0xCE,  0xF3, 0x0F, 0x59, 0xDF },
-      { 0xF3, 0x0F, 0x59, 0xCF,  0x0F, 0x1F, 0x00,  0xF3, 0x0F, 0x59, 0xDF } },
+      "48 8B C4 48 89 58 08 57 48 81 EC 90 00 00 00 0F 29 70 E8 49 8B F9 0F 29 78 D8 48 8B DA 44 0F 29 40 C8 44 0F 29 48 B8 44 0F 29 50 A8 44 0F 28 D2 E8 ? ? ? ? 45 33 C9",
+      0x163, 12,
+      { 0x0F, 0x57, 0xD6,  0xF3, 0x41, 0x0F, 0x59, 0xD2,  0xF3, 0x0F, 0x11, 0x17 },
+      { 0x0F, 0x1F, 0x00,  0xF3, 0x41, 0x0F, 0x59, 0xD2,  0xF3, 0x0F, 0x11, 0x17 } },
     { "medic callers: arrow",
       "0F 2F C8 40 0F ? C6 FF C6 89 B7 ? ? 00 00",
       0, 9,
@@ -162,21 +165,25 @@ inline constexpr FlipHudPatch k_flipHudPatches[] = {
       0, 10,
       { 0x0F, 0x2F, 0xC8,  0x41, 0x0F, 0x97, 0xC6,  0x41, 0xFF, 0xC6 },          // comiss xmm1,xmm0; seta r14b; inc r14d
       { 0x0F, 0x2F, 0xC8,  0x41, 0x0F, 0x96, 0xC6,  0x41, 0xFF, 0xC6 } },        //                   setbe r14b
+    // 12-09 build: comiss xmm13(0), xmm14(flPerpDot); jae = "perp <= 0" (client 52b3c4)
     { "annotations: off-screen side",
-      "45 0F 2F E0 66 0F 6E C0 0F 5B C0 F3 0F 59 C7 F3 0F 2C F8 ? 27 E8",
-      0x0F, 6,
-      { 0xF3, 0x0F, 0x2C, 0xF8,  0x76, 0x27 },                                   // cvttss2si edi,xmm0; jbe +0x27
-      { 0xF3, 0x0F, 0x2C, 0xF8,  0x77, 0x27 } },                                 //                     ja  +0x27
+      "45 0F 2F EE 0F 57 C0 F3 0F 2A C0 0F 5A C8 F2 41 0F 5E CB F2 41 0F 59 CC F2 0F 2C F9 ? 27 E8",
+      0x18, 6,
+      { 0xF2, 0x0F, 0x2C, 0xF9,  0x73, 0x27 },                                   // cvttsd2si edi,xmm1; jae +0x27
+      { 0xF2, 0x0F, 0x2C, 0xF9,  0x72, 0x27 } },                                 //                     jb  +0x27
+    // 12-09 build: comiss xmm14(0), xmm8(dot); jbe +8 skips mulss xmm0,[-1.0] (client 5442bc)
     { "flag compass arrows: side",
-      "45 0F 2F C5 44 0F 28 84 24 ? ? ? ? ? 07 0F 57 05",
+      "45 0F 2F F0 44 0F 28 84 24 ? ? ? ? ? 08 F3 0F 59 05",
       0x0D, 2,
-      { 0x73, 0x07 },                                                            // jae +7 (skips the negation)
-      { 0x76, 0x07 } },                                                          // jbe +7
+      { 0x76, 0x08 },                                                            // jbe +8 (dot >= 0 skips the negation)
+      { 0x73, 0x08 } },                                                          // jae +8 (dot <= 0 skips it)
+    // 12-09 build: -vecLocalTarget.y is xorps xmm8,[signmask] before the GetScreenAspectRatio call
+    // (client 5847c9). Flip drops REX.R so the xorps hits xmm0 instead, which that call clobbers.
     { "passtime ball arrow: side",
-      "FF 90 F8 02 00 00 F3 0F 10 25 ? ? ? ? F3 44 0F 58 D7 45 0F 28 ? F3 44 0F 5E C8",
-      0x13, 4,
-      { 0x45, 0x0F, 0x28, 0xCC },                                                // movaps xmm9, xmm12 (-1.0)
-      { 0x45, 0x0F, 0x28, 0xCB } },                                              // movaps xmm9, xmm11 (+1.0)
+      "F3 44 0F 58 44 24 6C ? ? ? ? ? ? ? ? FF 90 F8 02 00 00 F3 44 0F 10 25 ? ? ? ? F3 44 0F 58 CF F3 44 0F 5E C0",
+      0x07, 8,
+      { 0x44, 0x0F, 0x57, 0x05, 0x5F, 0xD4, 0x54, 0x00 },                        // xorps xmm8, [rip+signmask]
+      { 0x40, 0x0F, 0x57, 0x05, 0x5F, 0xD4, 0x54, 0x00 } },                      // xorps xmm0, [rip+signmask]
 };
 inline constexpr int k_flipHudPatchCount = int(sizeof(k_flipHudPatches) / sizeof(k_flipHudPatches[0]));
 

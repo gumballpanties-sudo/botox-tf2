@@ -487,7 +487,7 @@ void Scoreboard_Install()
     uint8_t* pGetTeam    = PatternScan(hClient, "8B 91 ? ? ? ? 83 FA ? 74 ? 48 8B 05");
     uint8_t* pDominated  = PatternScan(hClient, "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC ? 48 63 F2 48 8B D9 E8");
     uint8_t* pSetInt     = PatternScan(hClient, "40 53 48 83 EC ? 41 8B D8 41 B0");
-    uint8_t* pNeedsUpd   = PatternScan(hClient, "48 8B 05 ? ? ? ? F3 0F 10 41 ? 0F 2F 40 ? 0F 92 C0");
+    uint8_t* pNeedsUpd   = PatternScan(hClient, "48 8B 05 ? ? ? ? F3 0F 10 40 ? 0F 2F 41 ? 0F 97 C0 C3");   // 12-09: curtime > next -> seta (vt 259, client 440960)
 
     // Call sites and the jump target: compared against _ReturnAddress(), or written INTO a
     // return slot, so each pattern starts at the instruction AFTER its call -- that address IS
