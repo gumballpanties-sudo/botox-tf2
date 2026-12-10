@@ -1,4 +1,5 @@
 #include "crashlog.h"
+#include "../globals/pinned_thread.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -32,6 +33,9 @@ static uintptr_t s_selfBase = 0;
 static uintptr_t s_selfEnd  = 0;
 static int       s_records  = 0;
 static PVOID     s_veh      = nullptr;
+static void    (*volatile s_fatalHook)() = nullptr;
+
+void CrashLog_SetFatalHook(void (*fn)()) { s_fatalHook = fn; }
 
 static constexpr int  k_maxRecords = 64;       // a crash loop must not fill the disk
 static constexpr int  k_maxHitches = 32;
@@ -313,8 +317,10 @@ static LONG CALLBACK Veh(EXCEPTION_POINTERS* ep)
 
     EnterCriticalSection(&s_cs);
     if (!SeenBefore(ep->ExceptionRecord->ExceptionCode,
-                    (uintptr_t)ep->ExceptionRecord->ExceptionAddress))
+                    (uintptr_t)ep->ExceptionRecord->ExceptionAddress)) {
         Record(ep->ExceptionRecord, ep->ContextRecord);
+        if (auto fn = s_fatalHook) fn();
+    }
     LeaveCriticalSection(&s_cs);
 
     // Never handled here. This only watches -- swallowing a fault the game meant to catch (or
@@ -420,6 +426,74 @@ static void StutterSummary(double worstFrameMs, int stutterFrames, double window
     for (int i = 0; i < s_spanCount; ++i) { s_span[i].maxMs = 0; s_span[i].sumMs = 0; s_span[i].n = 0; }
 }
 
+// ---- stall sampler -------------------------------------------------------------------------
+// HITCH is written when the frame finally ends, and its spans only say which hook of ours was on
+// top -- cm/move, ev/fire, fsn/hats, present/slowtick each swallowed a whole multi-second freeze
+// (12-04..12-09), a different one every time, so the span names the victim, not the cause. This
+// looks DURING the freeze: a watchdog sees no frame for 750 ms, suspends the main thread for one
+// stack walk, resumes it, then prints. Walk while suspended (stack holds still, no lock taken but
+// ntdll's unwind tables); print after resume (s_cs + the loader's module list, which the frozen
+// thread could be holding).
+static volatile LONG64 s_beat     = 0;      // QPC of the main thread's last frame
+static DWORD           s_mainTid  = 0;
+static volatile bool   s_stallStop = false;
+static constexpr double k_stallMs       = 750.0;
+static constexpr double k_stallRepeatMs = 2000.0;   // a long freeze gets a sample every 2 s ...
+static constexpr int    k_stallPerGap   = 4;        // ... up to 4: map loads should not eat the cap
+static constexpr int    k_maxStalls     = 64;
+static constexpr int    k_stallFrames   = 20;
+
+static int SampleMain(HANDLE th, uintptr_t* frames, int cap)
+{
+    if (SuspendThread(th) == (DWORD)-1) return -1;
+    CONTEXT ctx{};
+    ctx.ContextFlags = CONTEXT_FULL;
+    const int n = GetThreadContext(th, &ctx) ? Backtrace(&ctx, frames, cap) : 0;
+    ResumeThread(th);
+    return n;
+}
+
+static void StallWatch()
+{
+    HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                           FALSE, s_mainTid);
+    if (!th) return;
+    LARGE_INTEGER f{}; QueryPerformanceFrequency(&f);
+    LONG64 seen = 0;
+    int    inGap = 0, total = 0;
+    double nextMs = k_stallMs;
+    while (!s_stallStop && total < k_maxStalls) {
+        Sleep(100);
+        const LONG64 beat = s_beat;
+        if (beat != seen) { seen = beat; inGap = 0; nextMs = k_stallMs; continue; }
+        LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
+        const double age = double(now.QuadPart - beat) * 1000.0 / double(f.QuadPart);
+        if (age < nextMs || inGap >= k_stallPerGap) continue;
+
+        uintptr_t fr[k_stallFrames];
+        const int n = SampleMain(th, fr, k_stallFrames);
+        if (n < 0) break;
+        ++inGap; ++total;
+        nextMs = age + k_stallRepeatMs;
+        bool ours = false;
+        for (int i = 0; i < n && !ours; ++i) ours = fr[i] >= s_selfBase && fr[i] < s_selfEnd;
+
+        EnterCriticalSection(&s_cs);
+        Banner();
+        SYSTEMTIME t{}; GetLocalTime(&t);
+        Out("");
+        Out("[%02d:%02d:%02d] STALL main thread %.0f ms without a frame (sample %d)%s",
+            t.wHour, t.wMinute, t.wSecond, age, inGap, ours ? "   *** botox on stack ***" : "");
+        if (inGap == 1) PrintMarks();
+        PrintStack(fr, n);
+        if (total == k_maxStalls) Out("   (stall cap reached -- no further stall samples)");
+        LeaveCriticalSection(&s_cs);
+    }
+    CloseHandle(th);
+}
+
+void CrashLog_StallOff() { s_stallStop = true; }
+
 void CrashLog_Frame()
 {
     if (!s_csInit) return;
@@ -433,6 +507,11 @@ void CrashLog_Frame()
 
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
+    s_beat = now.QuadPart;
+    if (!s_mainTid) {   // first frame: this IS the main thread. Pinned: eject unmaps after it exits
+        s_mainTid = GetCurrentThreadId();
+        if (HANDLE h = CreatePinnedThread([] { StallWatch(); })) CloseHandle(h);
+    }
     const LONGLONG prev = s_last.QuadPart;
     s_last = now;
     if (!prev) { s_window = now; return; }
@@ -488,6 +567,7 @@ void CrashLog_Install(void* hSelfModule)
 // exception jumping into freed pages. The lock is NOT deleted (same reason as DebugLog_Shutdown).
 void CrashLog_Uninstall()
 {
+    s_stallStop = true;   // watchdog exits within 100 ms; it is pinned, so no join needed
     if (s_veh) { RemoveVectoredExceptionHandler(s_veh); s_veh = nullptr; }
     if (!s_csInit) return;
     EnterCriticalSection(&s_cs);

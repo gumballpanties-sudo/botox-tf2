@@ -4,6 +4,8 @@
 
 #include "globals/common.h"
 #include "globals/globals.h"
+#include "globals/pinned_thread.h"
+#include "hooks/crashlog.h"
 
 // -- Core state ------------------------------------------------------------------
 ICvar*             g_cvar             = nullptr;
@@ -1089,23 +1091,101 @@ void ConsoleColorPrint(uint8_t r, uint8_t g, uint8_t b, const char* msg)
     } __except(EXCEPTION_EXECUTE_HANDLER) {}
 }
 
-// ==== Debug log (persistent handle -- avoids Defender rescan stalls) =========================
+// ==== Debug log (persistent handle, written by its own thread) ================================
 // Lifted out of DebugLog's body so DebugLog_Shutdown below can reach the same object. Still a
 // function-local static: the C++11 magic-static guard is what makes first use thread-safe, and
 // it must NOT become a namespace-scope object (static init order vs the first log line).
+//
+// WRITER THREAD (12-09). WriteFile used to run on the caller's thread, under the one lock every
+// thread logs through. Into the cache that is microseconds; when the disk stalls (clip save,
+// update, paging) it blocks for SECONDS, and the game froze in whichever hook logged next --
+// crash.log had cm/move 14275 ms, present/slowtick 8556, ev/fire 2734, fsn/hats 2654, each the
+// whole freeze, a different hook every time, all of them DebugLog callers. Callers now only copy
+// into a queue under the lock; LogWriter owns the file. Ceiling: a disk stalled for longer than
+// the queue holds drops lines (counted in the file), never the frame.
 namespace {
+void DebugLog_FlushFatal();
+constexpr size_t kLogQ = 4u << 20;   // per buffer; ~40 s of the per-tick diags at full spam
+char s_logBufA[kLogQ], s_logBufB[kLogQ];
 struct LogState {
     HANDLE           h;
     CRITICAL_SECTION cs;
+    char*            q       = s_logBufA;   // callers append here, under cs
+    char*            out     = s_logBufB;   // writer's half, swapped out under cs, written outside it
+    size_t           qLen    = 0;
+    long             dropped = 0;
+    HANDLE           writer  = nullptr;
+    bool             noThread = false;      // CreateThread failed: write inline, the old way
+    bool             stop    = false;       // DebugLog_Shutdown: no new lines; writer drains + closes
     LogState() {
         InitializeCriticalSection(&cs);
         _mkdir("C:\\botox-tf2");
         h = CreateFileA("C:\\botox-tf2\\debug.log", GENERIC_WRITE,
                         FILE_SHARE_READ | FILE_SHARE_WRITE,
                         nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CrashLog_SetFatalHook(DebugLog_FlushFatal);
     }
 };
 LogState& LogGet() { static LogState s; return s; }
+
+// Writer loop. The only thread that touches s.h once it runs, so it also closes it: a Shutdown
+// whose wait times out on a still-stalled disk can then never close the handle under a write.
+void LogWriter()
+{
+    LogState& s = LogGet();
+    for (;;) {
+        Sleep(50);
+        EnterCriticalSection(&s.cs);
+        char* const  buf = s.q;
+        const size_t n   = s.qLen;
+        s.q = s.out; s.out = buf; s.qLen = 0;
+        const long dropped = s.dropped; s.dropped = 0;
+        const bool stop = s.stop;   // read with the drain: nothing can be queued after a stop drain
+        LeaveCriticalSection(&s.cs);
+
+        DWORD w = 0;
+        if (n) WriteFile(s.h, buf, (DWORD)n, &w, nullptr);
+        if (dropped) {
+            char m[128];
+            const int k = _snprintf(m, sizeof(m), "---- debug log: %ld line(s) dropped, queue full (disk stalled) ----\n", dropped);
+            if (k > 0) WriteFile(s.h, m, (DWORD)k, &w, nullptr);
+        }
+        if (stop) {
+            EnterCriticalSection(&s.cs);
+            CloseHandle(s.h); s.h = INVALID_HANDLE_VALUE;
+            LeaveCriticalSection(&s.cs);
+            return;
+        }
+    }
+}
+
+// Caller holds s.cs.
+void LogPut(LogState& s, const char* p, size_t n)
+{
+    if (!s.writer && !s.noThread) {
+        s.writer = CreatePinnedThread([] { LogWriter(); });   // pinned: eject unmaps after it exits
+        s.noThread = !s.writer;
+    }
+    if (s.noThread) { DWORD w = 0; WriteFile(s.h, p, (DWORD)n, &w, nullptr); return; }
+    if (s.qLen + n > kLogQ) { ++s.dropped; return; }
+    memcpy(s.q + s.qLen, p, n);
+    s.qLen += n;
+}
+
+// VEH, on the faulting thread, after the crash record: the writer may never run again, so put
+// what is queued on disk from here. TryEnter: a thread frozen holding the lock is skipped, never
+// waited on. The writer can be mid-write with the older half, so these lines may land before it.
+void DebugLog_FlushFatal()
+{
+    LogState& s = LogGet();
+    if (!TryEnterCriticalSection(&s.cs)) return;
+    if (!s.stop && s.qLen && s.h != INVALID_HANDLE_VALUE) {
+        DWORD w = 0;
+        WriteFile(s.h, s.q, (DWORD)s.qLen, &w, nullptr);
+        s.qLen = 0;
+    }
+    LeaveCriticalSection(&s.cs);
+}
 
 // Early-line buffer. Every install diag runs in PollThread, seconds before anyone can reach
 // the menu toggle, so with the log off they went nowhere -- which is why scoreboard and
@@ -1157,11 +1237,10 @@ void DebugLog(const char* fmt, ...)
             ++s_earlyCount;
         }
     }
-    // Re-tested INSIDE the lock: DebugLog_Shutdown closes the handle under this same lock, so
-    // the check above can be stale by the time we get here.
-    else if (s_log.h != INVALID_HANDLE_VALUE) {
-        DWORD w = 0;
-        WriteFile(s_log.h, buf, (DWORD)(n + 1), &w, nullptr);
+    // Re-tested INSIDE the lock: DebugLog_Shutdown stops the log under this same lock, so the
+    // check above can be stale by the time we get here.
+    else if (!s_log.stop && s_log.h != INVALID_HANDLE_VALUE) {
+        LogPut(s_log, buf, (size_t)(n + 1));
     }
     LeaveCriticalSection(&s_log.cs);
 }
@@ -1175,15 +1254,14 @@ void DebugLog_FlushEarly()
 
     LogState& s_log = LogGet();
     EnterCriticalSection(&s_log.cs);
-    if (!s_earlyFlushed && s_log.h != INVALID_HANDLE_VALUE) {
+    if (!s_earlyFlushed && !s_log.stop && s_log.h != INVALID_HANDLE_VALUE) {
         s_earlyFlushed = true;
         static const char hdr[] = "---- replay: logged before the log was on ----\n";
-        DWORD w = 0;
-        WriteFile(s_log.h, hdr, (DWORD)(sizeof(hdr) - 1), &w, nullptr);
+        LogPut(s_log, hdr, sizeof(hdr) - 1);
         for (int i = 0; i < s_earlyCount; ++i)
-            WriteFile(s_log.h, s_early[i], (DWORD)strlen(s_early[i]), &w, nullptr);
+            LogPut(s_log, s_early[i], strlen(s_early[i]));
         static const char end[] = "---- replay end ----\n";
-        WriteFile(s_log.h, end, (DWORD)(sizeof(end) - 1), &w, nullptr);
+        LogPut(s_log, end, sizeof(end) - 1);
     }
     LeaveCriticalSection(&s_log.cs);
 }
@@ -1199,6 +1277,11 @@ void DebugLog_Shutdown()
 {
     LogState& s_log = LogGet();
     EnterCriticalSection(&s_log.cs);
-    if (s_log.h != INVALID_HANDLE_VALUE) { CloseHandle(s_log.h); s_log.h = INVALID_HANDLE_VALUE; }
+    s_log.stop = true;
+    HANDLE writer = s_log.writer;
+    // no writer = nobody else holds the handle: close it here. With one, it drains and closes.
+    if (!writer && s_log.h != INVALID_HANDLE_VALUE) { CloseHandle(s_log.h); s_log.h = INVALID_HANDLE_VALUE; }
     LeaveCriticalSection(&s_log.cs);
+    // Pinned thread: a disk still stalled past this wait only delays the unmap, never faults it.
+    if (writer) { WaitForSingleObject(writer, 3000); CloseHandle(writer); }
 }

@@ -506,6 +506,7 @@ static void MainThread()
     g_noUnusual     = false;
     g_fogEnable     = false;
     g_skyEnable     = false;
+    CrashLog_StallOff();   // the frame hook goes away below; its silence is not a stall
 
     // Join PollThread FIRST. It calls MH_CreateHook/MH_EnableHook, so letting it live
     // past MH_DisableHook(MH_ALL_HOOKS) races MinHook's own state -- and it used to be
