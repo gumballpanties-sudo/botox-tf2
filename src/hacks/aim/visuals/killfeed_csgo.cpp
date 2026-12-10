@@ -164,8 +164,8 @@ namespace
         const char* weapon = e->GetString("weapon");
         if (!weapon || !weapon[0])
             return false;
-        if (local <= 0 || !I::ClientEntityList->GetClientEntity(local))   // csgo: no local player, no notice
-            return false;
+        // no local gate: TF2's feed (hud_basedeathnotice.cpp) only compares indexes. SourceTV demos have
+        // no local player entity; local <= 0 just matches nobody below
 
         // TF2's ShouldShowDeathNotice / feign handling: the feed must not out a dead ringer to
         // the spy's own team or to the spy, nor a silent kill to the victim's team

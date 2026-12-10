@@ -443,8 +443,8 @@ static bool Collect(void* ev, KillEntry& e)
 {
     const char* name = IGameEventVtbl::GetName(ev);
     if (!name || strcmp(name, "player_death") != 0) return false;
+    // no local gate (TF2's feed has none): SourceTV demo = no local player; -1 matches nobody below
     const int local = GetLocalPlayerIndex();
-    if (local < 1) return false;
 
     const int att = GetPlayerForUserID(IGameEventVtbl::GetInt(ev, "attacker", 0));
     const int vic = GetPlayerForUserID(IGameEventVtbl::GetInt(ev, "userid", 0));
