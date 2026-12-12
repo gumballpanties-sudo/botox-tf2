@@ -5,6 +5,7 @@
 // it. A press square to the face normal leaves the closing speed alone = the ride holds while you brake. Then: land past the tip
 // inside the end face's 1/32 skin, next tick cross the end face with its window speed + a hard move round the corner. The core
 // ( n_es::tick ) rides the new face from there. Axial brush ledges only. W = the core's adapter. Test: tests/esurf_corner_test.cpp
+// Same file in botox-tf2 and botox-css: edit one, copy to the other.
 #include "edgesurf_core.h"
 #include "surf_corner.h"
 
@@ -62,7 +63,7 @@ why_t tick(W& w, mem_t& m, const int cn, const n_es::st_t& s, n_es::mv_t& out, c
     if (vb < 1.f || w.k_acc <= 0.f) return k_slow;
     const auto line = [&](float x, float y, float ex, float ey, float nx, float ny, float& plane) {
         hit_t q;
-        if (!w.trace(mk(x, y, z), mk(ex, ey, z), v3{}, v3{}, q) || q.start_solid || !q.world || q.disp || !q.moves || q.n.x != nx || q.n.y != ny)
+        if (!w.trace(mk(x, y, z), mk(ex, ey, z), v3{}, v3{}, q) || q.start_solid || !q.world || q.disp || q.ladder || !q.moves || q.n.x != nx || q.n.y != ny)
             return false;
         plane = q.d;
         return true;
@@ -162,6 +163,9 @@ why_t tick(W& w, mem_t& m, const int cn, const n_es::st_t& s, n_es::mv_t& out, c
     const float c0 = closing(a, s.v);
     float lo = 0.f, hi = 0.f;
     const bool open = window(ga / ua, f0, lo, hi);
+    /* a wish yaw is float degrees: 2.7e-7 rad steps at worst = `grain` u/s of closing on a full brake. where the window is thinner ( CSS's old
+       0.0013 ulp under coord ~512 ) only a softer brake hits it for sure: plan with that one */
+    const float grain = 2.7e-7f * acc, fine = open ? std::clamp((hi - lo) * ua / w.dt / grain, .15f, 1.f) : 1.f;
     const float n = uf / w.dt;   // an ulp of travel
     const auto aimed = [&](const float v, const bool exact) {
         for (const float q : { .5f, .3f, .7f }) {
@@ -173,21 +177,22 @@ why_t tick(W& w, mem_t& m, const int cn, const n_es::st_t& s, n_es::mv_t& out, c
         return false;
     };
     // exact: the landing speed, an ulp either way = another rounding draw. else a brake: a softer one aims finer
-    const auto go = [&](const float v, const bool exact) {
-        if (sends(a, c0, v) && (!exact || proven())) return true;
-        if (exact) {
+    enum { k_soft, k_plan, k_proof };   // k_plan = exact too, the landing after it is only planned
+    const auto go = [&](const float v, const int how) {
+        if (sends(a, c0, v) && (how != k_proof || proven())) return true;
+        if (how != k_soft) {
             for (const float dv : { 0.f, n, -n, 2.f * n, -2.f * n })
-                if (aimed(v + dv, true)) return true;
+                if (aimed(v + dv, how == k_proof)) return true;
             return false;
         }
-        for (const float part : { 1.f, .93f, .86f, .77f, .6f })
-            if (aimed(vb + (v - vb) * part, false)) return true;
+        for (const float part : { 1.f, .93f, .86f, .77f, .6f, .4f, .2f, .1f })
+            if (const float to = vb + (v - vb) * part; std::fabs(to) >= 1.05f && aimed(to, false)) return true;   // under 1 u/s = stuck
         return false;
     };
     // past the tip by p at speed ( l + p ) / dt: the turn after it stops that speed, closes p and still moves you round. p = n ulps where
     // the top hit's part and the rest both round back off the end face ( the core's arrival_gaps rule )
     const auto spot = [&](const float l, const float v_from, const float room, float& v, const int from = 0) {   // 1 + the spot's index, 0 = none
-        constexpr float k_parts[] = { .8f, .7f, .6f, .9f, .5f, .75f, .65f, .55f, .4f, .3f, .2f };
+        constexpr float k_parts[] = { .8f, .7f, .6f, .9f, .5f, .75f, .65f, .55f, .4f, .3f, .2f, .1f, .05f, .03f };
         for (int i = from; i < (int)(sizeof(k_parts) / sizeof(k_parts[0])); ++i) {
             const float part = k_parts[i];
             const float n = floorf(part * k_skin / uf), x = n * f0, fr = x - floorf(x), p = n * uf;
@@ -200,37 +205,47 @@ why_t tick(W& w, mem_t& m, const int cn, const n_es::st_t& s, n_es::mv_t& out, c
     };
     // along speed under 1 u/s = stuck, the pin dies: step over it. turned round = 3 u/s at most: an end may sit right behind
     const auto moving = [&](const float v) { return std::fabs(v) >= 1.5f ? v : std::copysign(1.5f, vb + 1.5f <= brake ? -1.f : 1.f); };
-    if (turn_back) return go(moving((std::max)(vb - brake, -3.f)), false) || go(moving((std::max)(vb - .6f * brake, -1.5f)), false) ? k_ride : k_refused;
-    if (!found) return go(vb < 29.9f ? (std::min)(vb + brake, 29.9f) : vb, false) ? k_ride : k_refused;
+    if (turn_back) return go(moving((std::max)(vb - brake, -3.f)), k_soft) || go(moving((std::max)(vb - .6f * brake, -1.5f)), k_soft) ? k_ride : k_refused;
+    if (!found) return go(vb < 29.9f ? (std::min)(vb + brake, 29.9f) : vb, k_soft) ? k_ride : k_refused;
     float v = 0.f;
     for (int i = 0; (i = spot(left, vb, brake, v, i)) != 0;)
-        if (go(v, true)) return k_land;
+        if (go(v, k_proof)) return k_land;
+    // a planned landing can still miss its window: only states you can stop + turn round from
+    const auto safe = [&](float l, float q) {
+        for (; l > k_skin; l -= q * w.dt) {
+            if (q <= (std::max)(brake - 1.1f, 1.1f)) return true;
+            q = (std::max)(q - .85f * acc * fine, 1.1f);
+        }
+        return false;
+    };
     const float slow = (std::max)(1.1f, vb - brake), quick = (std::min)(28.f, vb + brake);
     if (slow < quick && left - slow * w.dt < 2.f * brake * w.dt) {
         for (int i = 0; i < 48; ++i) {
             const float q = quick + (slow - quick) * (i / 47.f), l = left - q * w.dt;
-            if (l > 0.f && spot(l, q, .95f * brake, v) && go(q, false)) return k_brake;
+            if (safe(l, q) && spot(l, q, .95f * brake, v) && go(q, k_plan)) return k_brake;
         }
         for (int i = 0; i < 24; ++i) {
             const float q = quick + (slow - quick) * (i / 23.f), l = left - q * w.dt;
             const float s2 = (std::max)(1.1f, q - .95f * brake), q2 = (std::min)(28.f, q + .95f * brake);
             for (int j = 0; j < 24; ++j) {
                 const float r = q2 + (s2 - q2) * (j / 23.f), l2 = l - r * w.dt;
-                if (l2 > 0.f && spot(l2, r, .9f * brake, v)) {
-                    if (go(q, false)) return k_brake;
+                if (safe(l, q) && safe(l2, r) && spot(l2, r, .9f * brake, v)) {
+                    if (go(q, k_plan)) return k_brake;
                     break;
                 }
             }
         }
     }
     // closer than this no landing is left ( spot( )'s rule ): go back along the ledge, the next run in draws another one
-    const float dead    = k_skin * (1.f + 1.05f * f0) / (1.f - 1.05f * f0) + .03f;
-    const float room    = (std::max)(left - dead, 0.f), slower = .85f * acc;
+    const float dead    = k_skin * (1.f + 1.05f * f0) / (1.f - 1.05f * f0) + .03f + 2.5f * w.dt * (std::min)(4.f / brake, 1.f);
+    const float room    = (std::max)(left - dead, 0.f), slower = .85f * acc * fine;
     const float allowed = std::sqrt(slower * slower + 2.f * slower * room / w.dt) - slower;
     const float next    = vb <= allowed ? (std::max)(vb, (std::min)({ vb + brake, 29.9f, allowed })) : (std::max)(vb - brake, allowed);
-    if (next >= 1.5f && left - next * w.dt > dead && go(next, false)) return k_brake;
+    if (next >= 1.5f && left - next * w.dt > dead && go(next, k_soft)) return k_brake;
     for (const float back : { (std::max)(vb - brake, -6.f), (std::max)(vb - .7f * brake, -3.f) })
-        if (std::fabs(back) >= 1.1f && go(back, false)) return k_brake;
+        if (std::fabs(back) >= 1.1f && go(back, k_soft)) return k_brake;
+    // a weak ( crouched ) press can not step over the 1 u/s stop from here: slow down first, turn round next cmd
+    if (const float crawl = (std::max)(vb - brake, 1.1f); left - crawl * w.dt > k_skin && go(crawl, k_soft)) return k_brake;
     return k_refused;
 }
 } // namespace n_esc

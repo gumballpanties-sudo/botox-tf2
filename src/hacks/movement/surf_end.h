@@ -5,6 +5,7 @@
 // 2. 56 u further the next wall sticks out, the hull ran into it.
 // Here: outside AND inside corners, a landing is only sent once the turn after it pinned in the engine ( replayed from START ). no turn =
 // the end is dead: brake, go back, stay on. Pure: traces + sims come in as callbacks. Test: tests/surfend_test.cpp
+// Same file in botox-tf2 and botox-css: edit one, copy to the other.
 #include "surf_corner.h"
 
 namespace surf_steer
@@ -204,6 +205,14 @@ end_act ride_end(const end_state& s, const float radius, const corner_move& mv, 
         else {
             // a speed the next cmd, or the one after, can land from
             const float slow = (std::max)(1.1f, vb - brake), quick = (std::min)(28.f, vb + brake);
+            // the landing can still turn out dead: only states you can stop + turn round from
+            const auto safe = [&](float l, float q) {
+                for (; l > 0.f; l -= q * dt) {
+                    if (q <= (std::max)(brake - 1.6f, 1.1f)) return true;
+                    q = (std::max)(q - slower, 1.1f);
+                }
+                return false;
+            };
             const auto lands = [&](const float l, const float from) {
                 float q = 0.f;
                 for (int i = 0, ok; (ok = spot(l, from, .9f * brake, i, q)) >= 0; ++i)
@@ -212,11 +221,11 @@ end_act ride_end(const end_state& s, const float radius, const corner_move& mv, 
             };
             if (slow < quick && left - slow * dt < 2.f * brake * dt) {
                 for (int i = 0; i < 24; ++i)
-                    if (const float q = quick + (slow - quick) * (i / 23.f), l = left - q * dt; l > dead && lands(l, q) && go(q)) return end_brake;
+                    if (const float q = quick + (slow - quick) * (i / 23.f), l = left - q * dt; l > dead && safe(l, q) && lands(l, q) && go(q)) return end_brake;
                 for (int i = 0; i < 12; ++i) {
                     const float q = quick + (slow - quick) * (i / 11.f), l = left - q * dt;
                     for (int j = 0; j < 12; ++j)
-                        if (const float r = (std::max)(1.1f, q - .9f * brake) + (j / 11.f) * 1.8f * brake, l2 = l - r * dt; r <= 28.f && l2 > dead && lands(l2, r)) {
+                        if (const float r = (std::max)(1.1f, q - .9f * brake) + (j / 11.f) * 1.8f * brake, l2 = l - r * dt; r <= 28.f && l2 > dead && safe(l, q) && safe(l2, r) && lands(l2, r)) {
                             if (go(q)) return end_brake;
                             break;
                         }
@@ -230,6 +239,9 @@ end_act ride_end(const end_state& s, const float radius, const corner_move& mv, 
     for (const float back : { (std::max)(vb - brake, -6.f), (std::max)(vb - .7f * brake, -3.f) })
         if (std::fabs(back) >= 1.1f && (back < 0.f || left - back * dt > 0.f) && go(back))
             return end_stop;
+    // a weak ( crouched ) press can not step over the 1 u/s stop from here: slow down first, turn round next cmd
+    if (const float crawl = (std::max)(vb - brake, 1.1f); left - crawl * dt > 0.f && go(crawl))
+        return end_stop;
     return end_none;
 }
 } // namespace surf_steer
