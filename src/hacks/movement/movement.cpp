@@ -1219,7 +1219,7 @@ static bool AutoStrafeLive(const UserCmd_t* c)
 static void AutoStrafe(void* pLocal, UserCmd_t* pCmd)
 {
     const bool bOwnBind = On(g_autoStrafe, g_autoStrafeKey, g_autoStrafeMode);
-    const bool bEsKeys  = !bOwnBind && On(g_edgeSurf && g_edgeSurfAutoStrafe, g_edgeSurfKey, g_edgeSurfMode)
+    const bool bEsKeys  = !bOwnBind && On(g_edgeSurf && g_edgeSurfAutoStrafe, g_edgeSurfKey, g_edgeSurfMode) && !FeatKey(g_edgeSurfSteerKey, g_edgeSurfSteerMode)
                        && (pCmd->buttons & (IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT));
     const bool bEsSteer = bEsKeys && s_esurfSteerCmd == pCmd->command_number - 1;   // steer already running
     // walk off entry: the keys that walked you off are still down (often straight at the edge = 90 deg off the ride). They are

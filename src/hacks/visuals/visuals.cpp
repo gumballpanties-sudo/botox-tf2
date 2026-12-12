@@ -17,6 +17,7 @@
 #include "../misc/game_extras.h"   // ChatTranslator_OnUserMessage -- DispatchUserMessage
 #include "../aim/aim.h"            // Aim_OnUserMessage -- no spread's playerperf reply, same hook
 #include "../../hooks/crashlog.h"     // CrashSpan: stutter probe on DrawModelExecute (chams, frame blend bones)
+#include "../../globals/cvarstr.h"
 #include "../lua/lua.h"               // g_lua.on_draw_model -- lua draw_model callback
 #include "../hud/multihud.h"          // MultiHud_PropDiagEnt -- what stops drawing across a hud switch
 #include <intrin.h>       // _ReturnAddress -- net_graph must still read the real lerp
@@ -24,14 +25,10 @@
 // ConVar-string redirect scratch, file-local because nothing outside this file has ever
 // touched it. It lived in dllmain.cpp/globals.h next to the real settings, which is how the
 // g_offMins duplicate-definition bug got in -- one owner per symbol.
-//   *Buf     -- the buffer the ConVar's m_pszString is pointed at
-//   *OrigPtr -- the engine's own string, put back when the feature goes off
-static char  s_fogColorBuf[32]     = {};
-static char* s_fogColorOrigPtr     = nullptr;
-static int   s_fogColorOrigLen     = 0;
-static char  s_fogColorSkyBuf[32]  = {};
-static char* s_fogColorSkyOrigPtr  = nullptr;
-static int   s_fogColorSkyOrigLen  = 0;
+//   s_skyNameBuf -- sv_skyname's m_pszString points here for one draw only (SkyInstall/SkyRestore)
+//   s_fog*Orig   -- fog color text before we wrote ours, put back when fog goes off ("" = not ours)
+static char  s_fogColorOrig[32]    = {};
+static char  s_fogColorSkyOrig[32] = {};
 static char  s_skyNameBuf[128]     = {};
 
 // Weather + no-hats scratch, same rule: this file is the only reader. thread.cpp asks
@@ -58,6 +55,27 @@ void CVar_ForceFloat(ConVar* cv, float val) {
 
 void CVar_ForceInt(ConVar* cv, int val) {
     if (cv) cv->ForceInt(val);
+}
+
+// Fog color text, in a block the game may free (cvarstr.h). orig keeps the text from before ours.
+__declspec(noinline) static void FogColorSet(ConVar* cv, char (&orig)[32], const char* val)
+{
+    static const auto s_alloc = reinterpret_cast<void* (*)(size_t)>(
+        GetProcAddress(GetModuleHandleA("tier0.dll"), "Plat_Alloc"));
+    const ConVarStr s = ConVarStrSlot(cv);
+    if (!s.ppStr) return;
+    __try {
+        if (!orig[0] && *s.ppStr) strncpy(orig, *s.ppStr, sizeof(orig) - 1);
+        CvarStr_Write(s.ppStr, s.pLen, val, s_alloc);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+}
+
+static void FogColorRestore(ConVar* cv, char (&orig)[32])
+{
+    if (!orig[0]) return;
+    char text[32]; memcpy(text, orig, sizeof(text));
+    FogColorSet(cv, orig, text);
+    orig[0] = 0;
 }
 
 // ==== Per-tick cvar pushes ======================================================
@@ -104,36 +122,6 @@ void UpdateVisualsCvars()
 
         CVar_ForceInt(cv_fog_override, g_fogEnable ? 1 : 0);
 
-        // Redirect ConVar m_pszString to our 32-byte buffer, write "R G B" each tick.
-        auto WriteFogColorStr = [](ConVar* cv, char* buf, char** origPtr, int* origLen, const char* val)
-        {
-            if (!val) return;
-            ConVarStr s = ConVarStrSlot(cv);
-            if (!s.ppStr) return;
-            __try {
-                if (!*origPtr && *s.ppStr) {
-                    *origPtr = *s.ppStr;
-                    *origLen = *s.pLen;
-                }
-                strncpy(buf, val, 31);
-                buf[31] = '\0';
-                *s.ppStr = buf;
-                *s.pLen  = 32;
-            } __except(EXCEPTION_EXECUTE_HANDLER) {}
-        };
-        auto RestoreFogColorStr = [](ConVar* cv, char** origPtr, int* origLen)
-        {
-            if (!*origPtr) return;
-            ConVarStr s = ConVarStrSlot(cv);
-            if (s.ppStr) {
-                __try {
-                    *s.ppStr = *origPtr;
-                    *s.pLen  = *origLen;
-                } __except(EXCEPTION_EXECUTE_HANDLER) {}
-            }
-            *origPtr = nullptr;
-        };
-
         static bool s_fogWasEnabled = false;
         if (g_fogEnable)
         {
@@ -149,14 +137,14 @@ void UpdateVisualsCvars()
             char colorStr[32];
             snprintf(colorStr, sizeof(colorStr), "%d %d %d",
                 (int)(g_fogColor[0] * 255.f), (int)(g_fogColor[1] * 255.f), (int)(g_fogColor[2] * 255.f));
-            WriteFogColorStr(cv_fog_color,       s_fogColorBuf,    &s_fogColorOrigPtr,    &s_fogColorOrigLen,    colorStr);
-            WriteFogColorStr(cv_fog_colorskybox, s_fogColorSkyBuf, &s_fogColorSkyOrigPtr, &s_fogColorSkyOrigLen, colorStr);
+            FogColorSet(cv_fog_color,       s_fogColorOrig,    colorStr);
+            FogColorSet(cv_fog_colorskybox, s_fogColorSkyOrig, colorStr);
             s_fogWasEnabled = true;
         }
         else if (s_fogWasEnabled)
         {
-            RestoreFogColorStr(cv_fog_color,       &s_fogColorOrigPtr,    &s_fogColorOrigLen);
-            RestoreFogColorStr(cv_fog_colorskybox, &s_fogColorSkyOrigPtr, &s_fogColorSkyOrigLen);
+            FogColorRestore(cv_fog_color,       s_fogColorOrig);
+            FogColorRestore(cv_fog_colorskybox, s_fogColorSkyOrig);
             s_fogWasEnabled = false;
         }
     }
@@ -301,19 +289,8 @@ void UpdateFPS() {
 void ResetFogCvars()
 {
     if (!g_cvar) return;
-    auto RestorePtr = [](const char* name, char** origPtr, int* origLen) {
-        if (!*origPtr) return;
-        ConVarStr s = ConVarStrSlot(g_cvar->FindVarWalk(name));
-        if (s.ppStr) {
-            __try {
-                *s.ppStr = *origPtr;
-                *s.pLen  = *origLen;
-            } __except(EXCEPTION_EXECUTE_HANDLER) {}
-        }
-        *origPtr = nullptr;
-    };
-    RestorePtr("fog_color",       &s_fogColorOrigPtr,    &s_fogColorOrigLen);
-    RestorePtr("fog_colorskybox", &s_fogColorSkyOrigPtr, &s_fogColorSkyOrigLen);
+    FogColorRestore(g_cvar->FindVarWalk("fog_color"),       s_fogColorOrig);
+    FogColorRestore(g_cvar->FindVarWalk("fog_colorskybox"), s_fogColorSkyOrig);
     CVar_ForceInt(g_cvar->FindVarWalk("fog_override"),     0);
     CVar_ForceInt(g_cvar->FindVarWalk("fog_enable"),       0);
     CVar_ForceInt(g_cvar->FindVarWalk("fog_enableskybox"), 0);

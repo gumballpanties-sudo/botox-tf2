@@ -47,19 +47,28 @@ inline float GridStep(float airaccel, float ipt, float friction, float duck_mul)
 
 // botox tb_wallstrafe_yaw: the along-wall strafe yaw that keeps the most speed under the 30 u/s
 // air wish cap. FLT_MAX-style sentinel returned as `ok = false`
-inline bool WallStrafeYaw(float nx_in, float ny_in, float vx, float vy, float cap, float& out_yaw)
+// dx / dy = the side your keys point ( 0 or ~straight in = velocity side ), accel = AirAccelerate's accelspeed this tick ( 0 = unknown ):
+// under cap / 2 ( TF2's 0.25 pin friction ) it binds before the cap
+inline bool WallStrafeYaw(float nx_in, float ny_in, float vx, float vy, float cap, float& out_yaw, float dx = 0.f, float dy = 0.f, float accel = 0.f)
 {
-    if (std::sqrt(vx * vx + vy * vy) < 1.f) return false;
     const float nl = std::sqrt(nx_in * nx_in + ny_in * ny_in);
     if (nl <= 0.f) return false;
     const float nx = nx_in / nl, ny = ny_in / nl;
     float tx = -ny, ty = nx;
-    if (tx * vx + ty * vy < 0.f) { tx = -tx; ty = -ty; }
+    const float side = tx * dx + ty * dy;
+    const bool by_dir = std::fabs(side) > 0.1f * std::sqrt(dx * dx + dy * dy);
+    if (!by_dir && std::sqrt(vx * vx + vy * vy) < 1.f) return false;
+    if ((by_dir ? side : tx * vx + ty * vy) < 0.f) { tx = -tx; ty = -ty; }
     const float s = tx * vx + ty * vy;
     float c = 1.f, sn = 0.f;
     if (s >= cap * 0.5f)
     {
         c  = std::clamp(cap / (s * 2.f), -1.f, 1.f);
+        sn = std::sqrt(1.f - c * c);
+    }
+    if (accel > 0.f && accel < cap * 0.5f)
+    {
+        c  = s > cap - accel ? (cap - accel) / s : 1.f;
         sn = std::sqrt(1.f - c * c);
     }
     out_yaw = std::atan2(c * ty - sn * ny, c * tx - sn * nx) * (180.f / k_pi);

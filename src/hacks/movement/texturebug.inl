@@ -630,8 +630,7 @@ static void TextureBugCumidere(void* pLocal, UserCmd_t* pCmd)
 // AirAccelerate scales by it -- botox reads get_surface_friction() for the same reason
 static float AsSurfaceFriction(void* pLocal);
 #include "texturebug_wallstrafe.h"   // tbx::ws, botox texturebug_wallstrafe.h (gate-tested: tbws_test)
-#include "surf_steer.h"    // botox surf_steer.h / surf_corner.h 1:1 ( steer key )
-#include "surf_corner.h"
+#include "surf_corner_cmd.h"   // steer key: heading pick + outside corners
 
 namespace tbx
 {
@@ -841,38 +840,6 @@ static bool HeadWallReachable(void* pLocal, const Vec3& origin, const Vec3& end,
         && same_face >= 0.98f;
 }
 
-/* botox surf_corner_cmd.h: steer key's outside corner at the lip just below the feet ( axial walls ). probe = engine proof of the press.
-   TF2 has no ladders, so no ladder test on the trace */
-template <class Probe>
-static bool SteerCornerCmd(void* pLocal, UserCmd_t& out, const Vec3& org, const Vec3& vel, const float accel, const float wish,
-                           const float crop, Probe probe)
-{
-    const Vec3 mins = EntV3(pLocal, g_offMins), maxs = EntV3(pLocal, g_offMaxs);
-    const float z = org.z + mins.z - .125f;
-    const auto trace = [&](float x, float y, float ex, float ey, float nx, float ny, float& plane) {
-        GameTrace_t hit{};
-        Hull(pLocal, Vec3(x, y, z), Vec3(ex, ey, z), Vec3(0.f, 0.f, 0.f), Vec3(0.f, 0.f, 0.f), hit);
-        if (hit.startsolid || hit.allsolid || hit.fraction >= 1.f || hit.plane.normal.x != nx || hit.plane.normal.y != ny)
-            return false;
-        plane = HullPlaneDist(hit, Vec3(0.f, 0.f, 0.f), Vec3(0.f, 0.f, 0.f));
-        return true;
-    };
-    const auto set = [](UserCmd_t& c, float x, float y, float yaw) {
-        const float r = DEG2RADF(yaw);
-        c.forwardmove = x * cosf(r) + y * sinf(r);
-        c.sidemove    = x * sinf(r) - y * cosf(r);
-        c.buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-    };
-    return surf_steer::axial_end(org.x, org.y, vel.x, vel.y, maxs.x, TickInterval(), accel, wish, crop, trace, [&](float x, float y) {
-        UserCmd_t trial = out;
-        set(trial, x, y, trial.viewangles.y);
-        if (!probe(trial))
-            return false;
-        out = trial;
-        return true;
-    });
-}
-
 /* texture bug = box-brush pin ( IntersectRayWithBoxBrush ): the head crosses a wall brush's bottom ( or feet a flush lower brush's top )
    as the move crosses the wall plane by dx: engine picks the +z face, vz clipped to -g*dt/2. needs gap ~1 ulp, a hard hit parks at 0.03125 */
 static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
@@ -967,6 +934,13 @@ static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
         e.ok     = walk;
         return e;
     };
+    /* one more tick from where the last sim ended: still riding */
+    const auto chained = [&](UserCmd_t c) {
+        Simulate(pLocal, &c);
+        ++sims;
+        const Vec3 v = EntV3(pLocal, g_offVelocity);
+        return !(EntI(pLocal, g_offFlags) & FL_ONGROUND) && EntMoveType(pLocal) == MOVETYPE_WALK && fabsf(v.z - pin) < as::k_pinTol && v.Length2D() >= 1.f;
+    };
     const auto with_duck = [](UserCmd_t c, const int duck) {
         c.buttons = duck ? (c.buttons | IN_DUCK) : (c.buttons & ~IN_DUCK);
         return c;
@@ -1017,14 +991,17 @@ static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
     if (steer) {
         UserCmd_t corner = user;
         const float crop     = (stance || ducked0) ? k_duck_crop : 1.f;
-        const float max_wish = (std::min)(k_wish_max * crop, (std::max)(0.f, max_speed));
+        /* engine clamps to max speed first, a crop comes after */
+        const float max_wish = (std::min)(k_wish_max, (std::max)(0.f, max_speed)) * crop;
         bool first_head = false;
-        const bool turned = SteerCornerCmd(pLocal, corner, org, vel, k_acc, max_wish, crop, [&](const UserCmd_t& c) {
-            if (SimsLeft() < 3)
+        const bool turned = surf_steer::CornerCmd(pLocal, corner, org, vel, k_acc, max_wish, crop, [&](const UserCmd_t& c, const UserCmd_t* then) {
+            if (SimsLeft() < 3) {
+                surf_steer::s_starved = true;
                 return false;
+            }
             const end_t e = sim(c);
             first_head = e.head;
-            return e.ride;
+            return e.ride && (!then || chained(*then));
         });
         Restore(frame);
         if (turned) {
@@ -1130,9 +1107,10 @@ static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
     raw.viewangles.y = s_tb.input_yaw;
     raw.forwardmove  = s_tb.input_forward;
     raw.sidemove     = s_tb.input_side;
-    const float wish_yaw = (s_rawFwd != 0.f || s_rawSide != 0.f)
-        ? s_tb.input_yaw + RAD2DEGF(atan2f(-s_rawSide, s_rawFwd))
-        : RAD2DEGF(atan2f(vel.y, vel.x));
+    const bool  has_keys = s_rawFwd != 0.f || s_rawSide != 0.f;
+    const float vel_yaw  = RAD2DEGF(atan2f(vel.y, vel.x));
+    const float wish_yaw = has_keys
+        ? surf_steer::steer_yaw(s_tb.input_yaw + RAD2DEGF(atan2f(-s_rawSide, s_rawFwd)), yaw_in, vel_yaw) : vel_yaw;
     if (steer) {
         UserCmd_t trial = user;
         const int horizon = surf_steer::look_ticks(xy0, k_acc * (std::min)(max_speed, k_wish_max * ((stance || ducked0) ? k_duck_crop : 1.f)));
@@ -1163,7 +1141,12 @@ static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
         };
         float chosen = 0.f;
         const float next_yaw = next_normal.Length2D() > 0.f ? RAD2DEGF(atan2f(-next_normal.y, -next_normal.x)) : yaw_in;
-        const bool found = surf_steer::find(wish_yaw, yaw_in, probe, chosen, next_yaw);
+        float gain_yaw = FLT_MAX;
+        if (float gy = 0.f; has_keys && wallstrafe_enabled && surf_steer::into_face(wish_yaw, yaw_in)
+            && as::WallStrafeYaw(n.x, n.y, vel.x, vel.y, 30.f, gy, cosf(DEG2RADF(wish_yaw)), sinf(DEG2RADF(wish_yaw)),
+                                 k_acc * (std::min)(max_speed, k_wish_max) * ((stance || ducked0) ? k_duck_crop : 1.f)))
+            gain_yaw = gy;
+        const bool found = surf_steer::find(wish_yaw, yaw_in, probe, chosen, next_yaw, gain_yaw);
         Restore(frame);
         if (found) {
             trial = user;
@@ -1234,6 +1217,17 @@ static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
     const float along = vel.x * tangent.x + vel.y * tangent.y;
     const float key_along = steer ? cosf(DEG2RADF(wish_yaw)) * tangent.x + sinf(DEG2RADF(wish_yaw)) * tangent.y : 0.f;
     const float direction = ws::Direction(key_along * k_wish_max, along);
+    /* NOT botox: steer = the ladder's exact press + all the air accel left along the wall. AlignedWish's quarter degree grid stops at 89.75 deg:
+       0.7 u/s a tick next to a 4.6e-5 u press ( log 12-12: 225 -> 207 in 26 ticks, then stuck at 1.1 u/s, 0.7 can not step over the 1 u/s stop ) */
+    const float steer_max = (std::min)(k_wish_max * ((stance || ducked0) ? k_duck_crop : 1.f), (std::max)(0.f, max_speed));
+    float steer_to = along;
+    if (steer) {
+        const float way = along < 0.f ? -1.f : 1.f, look = (std::min)(256.f, fabsf(along) * ipt * (4.f + fabsf(along) / (std::max)(k_acc * steer_max, 1.f)) + 2.f);
+        GameTrace_t tr{};
+        Hull(pLocal, org, Vec3(org.x + tangent.x * way * look, org.y + tangent.y * way * look, org.z), mins, maxs, tr);
+        steer_to = surf_steer::along_speed(along, fabsf(key_along) < .26f ? 0 : key_along < 0.f ? -1 : 1,
+                                           tr.startsolid || tr.fraction >= 1.f ? 1e6f : tr.fraction * look, .95f * k_acc * steer_max, ipt);
+    }
     const auto press_from = [&](const float v_old_n, const bool dk0, const float v_plane, const int duck, const float vz, bool keep_speed = true) {
         const float v_old = v_old_n / nxy;
         const float v_t   = (v_plane + (vz + pin) * n.z) / nxy;
@@ -1243,6 +1237,16 @@ static void TextureBugImpl(void* pLocal, UserCmd_t* cmd, const bool tb_on)
         UserCmd_t c = with_duck(in, duck);
         c.forwardmove = fabsf(w);
         c.sidemove    = 0.f;
+        if (steer && keep_speed && fabsf(steer_to - along) > 1e-3f
+            && surf_steer::air_press(v_old, along, v_t, steer_to, k_acc, steer_max, crop, [&](const float into, const float side) {
+                   c.forwardmove = into;
+                   c.sidemove    = side;
+                   return true;
+               })) {
+            MoveFixToYaw(yaw_in, c);
+            c.buttons &= ~k_move_keys;
+            return c;
+        }
         if (((wallstrafe_enabled && rising) || steer) && keep_speed) {
             const float speed    = (std::min)(fabsf(w) * crop, (std::max)(0.f, max_speed));
             const float sign     = w < 0.f ? -1.f : 1.f;

@@ -253,6 +253,13 @@ add_executable(fmslide_test tests/fmslide_test.cpp)
 # Build + run: cmake --build build --config Release --target surfsteer_test && build\Release\surfsteer_test.exe
 add_executable(surfsteer_test tests/surfsteer_test.cpp)
 
+# Gate test for the steer key's outside corner (src/hacks/movement/surf_corner.h) on TF2 physics: ride a seam round a wall's end.
+# Build + run: cmake --build build --config Release --target surfcorner_test && build\Release\surfcorner_test.exe
+add_executable(surfcorner_test tests/surfcorner_test.cpp)
+# Gate test for the steer key at the end of a ride (src/hacks/movement/surf_end.h): real plr_hightower corner, nothing may fall off.
+# Build + run: cmake --build build --config Release --target surfend_test && build\Release\surfend_test.exe
+add_executable(surfend_test tests/surfend_test.cpp)
+
 # Gate test for the route calculator core (src/hacks/movement/routesim.h): TF2 z physics vs the SDK and vs
 # hops recorded in game, and the combo search vs a brute force.
 # Build + run: cmake --build build --config Release --target routesim_test && build\Release\routesim_test.exe
@@ -707,6 +714,9 @@ add_executable(esurf_walkoff_test tests/esurf_walkoff_test.cpp)
 # Gate test for edge surf act W (src/hacks/movement/edgesurf_core.h): your keys flown on guide ticks while the plan holds, model engine.
 # Build + run: cmake --build build --config Release --target esurf_keys_test && build\Release\esurf_keys_test.exe
 add_executable(esurf_keys_test tests/esurf_keys_test.cpp)
+# Gate test for the steer key's outside corner on an edge surf ride (src/hacks/movement/edgesurf_corner.h), model engine.
+# Build + run: cmake --build build --config Release --target esurf_corner_test && build\Release\esurf_corner_test.exe
+add_executable(esurf_corner_test tests/esurf_corner_test.cpp)
 # Gate test for the jumpstats core (src/hacks/movement/jumpstats_core.h): botox jump_stats types/gates.
 # Build + run: cmake --build build --config Release --target jumpstats_test && build\Release\jumpstats_test.exe
 add_executable(jumpstats_test tests/jumpstats_test.cpp)
@@ -775,5 +785,9 @@ add_executable(skinshare_test tests/skinshare_test.cpp)
 # through the DLL's nanosvg: parses, rasterises, fills its box.
 # Build + run: cmake --build build --config Release --target weaponsel_test && build\Release\weaponsel_test.exe
 add_executable(weaponsel_test tests/weaponsel_test.cpp)
+
+# Gate test for ConVar string writes (src/globals/cvarstr.h): the game must be able to free the block.
+# Build + run: cmake --build build --config Release --target cvarstr_test && build\Release\cvarstr_test.exe
+add_executable(cvarstr_test tests/cvarstr_test.cpp)
 
 endif() # EXISTS tests
