@@ -3950,12 +3950,46 @@ static void Tab_Skins()
         // warpaint def's static weapon_uses_stattrak_module string, so with no skin picked the
         // weapon is put in a warpaint def whose paint is then cancelled (skins.cpp, k_noPaintKit)
         // -- the clock appears, the weapon still looks stock.
+        ImGui::Checkbox("strange##skstr", &cfg.strange);
+        if (ImGui::IsItemHovered())
+            MenuTooltip("strangify: strange quality + counter + rank on the backpack / loadout\n"
+                        "item ('show in backpack'). over a real strange, your count replaces\n"
+                        "its own (client-side only, the real one comes back when off).\n"
+                        "the stat clock below uses the same counter.");
         ImGui::Checkbox("stat clock", &cfg.statClock);
-        if (cfg.statClock) {
-            if (ImGui::InputInt("kills##skstatk", &cfg.statKills, 0, 0) && cfg.statKills < 0)
+        if (cfg.statClock && cfg.reskinDef > 0)
+            ImGui::TextDisabled("no clock on a reskin -- the reskin owns the def index");
+        if (cfg.strange || cfg.statClock) {
+            // kill_eater_score_types id -> name; unknown id (hand-edited cfg) shows the number
+            auto typeName = [](int id, char (&buf)[48]) -> const char* {
+                for (int i = 0; i < k_strangeTypeCount; ++i) if (k_strangeTypes[i].id == id) return k_strangeTypes[i].name;
+                snprintf(buf, sizeof(buf), "type %d", id); return buf;
+            };
+            auto typeCombo = [](const char* label, int& id, bool allowNone, const char* prev) {
+                if (!ImGui::BeginCombo(label, prev)) return;
+                if (allowNone && ImGui::Selectable("none", id < 0)) id = -1;
+                for (int i = 0; i < k_strangeTypeCount; ++i) {
+                    char lbl[64]; snprintf(lbl, sizeof(lbl), "%s##st%d", k_strangeTypes[i].name, i);
+                    if (ImGui::Selectable(lbl, id == k_strangeTypes[i].id)) id = k_strangeTypes[i].id;
+                }
+                ImGui::EndCombo();
+            };
+            char nb[48];
+            typeCombo("counts##sktype", cfg.strangeType, false, typeName(cfg.strangeType, nb));
+            if (ImGui::IsItemHovered())
+                MenuTooltip("what the counter counts. sets the rank names too: kills =\n"
+                            "'Strange' .. 'Hale's Own', points scored has its own ranks.");
+            if (ImGui::InputInt("count##skstatk", &cfg.statKills, 0, 0) && cfg.statKills < 0)
                 cfg.statKills = 0;
-            if (cfg.reskinDef > 0)
-                ImGui::TextDisabled("no clock on a reskin -- the reskin owns the def index");
+            for (int k = 0; k < 3; ++k) {
+                char lbl[32]; snprintf(lbl, sizeof(lbl), "part %d##skpt%d", k + 1, k);
+                typeCombo(lbl, cfg.partType[k], true, cfg.partType[k] < 0 ? "none" : typeName(cfg.partType[k], nb));
+                if (cfg.partType[k] >= 0) {
+                    snprintf(lbl, sizeof(lbl), "part %d count##skpc%d", k + 1, k);
+                    if (ImGui::InputInt(lbl, &cfg.partCount[k], 0, 0) && cfg.partCount[k] < 0)
+                        cfg.partCount[k] = 0;
+                }
+            }
         }
     }
 
@@ -4118,7 +4152,29 @@ static void Page_Hats()
                     if (ImGui::Selectable(Hats_Paint(i)->name, s.paint == i)) s.paint = i;
                 ImGui::EndCombo();
             }
+            const int sp = Hat_SpellIdx(s.spellPaint, k_hatPaintSpellCount);
+            if (ImGui::BeginCombo("spell: paint##hatspp", k_hatPaintSpells[sp].name)) {
+                for (int i = 0; i < k_hatPaintSpellCount; ++i)
+                    if (ImGui::Selectable(k_hatPaintSpells[i].name, sp == i)) s.spellPaint = i;
+                ImGui::EndCombo();
+            }
             if (!d->paintable) { ImGui::EndDisabled(); ImGui::TextDisabled("(not paintable)"); }
+            const int sf = Hat_SpellIdx(s.spellFoot, k_hatFootSpellCount);
+            if (ImGui::BeginCombo("spell: footprints##hatspf", k_hatFootSpells[sf].name)) {
+                for (int i = 0; i < k_hatFootSpellCount; ++i)
+                    if (ImGui::Selectable(k_hatFootSpells[i].name, sf == i)) s.spellFoot = i;
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered())
+                MenuTooltip("halloween spells, client-side. paint overrides the hat's paint,\n"
+                            "footprints puts the colored hhh steps under your feet (first\n"
+                            "person too). halloween is faked on while one is worn.\n"
+                            "shows at your next spawn or resupply, like any hat change.");
+            bool voice = s.spellVoice != 0;
+            if (ImGui::Checkbox("spell: voices from below##hatspv", &voice)) s.spellVoice = voice ? 1 : 0;
+            if (ImGui::IsItemHovered())
+                MenuTooltip("your voice lines (medic calls, taunts, kill lines) play deeper,\n"
+                            "pitch x0.8 like the real spell. only you hear it.");
             ImGui::InputText("name tag##hatname", s.name, sizeof(s.name));
             if (ImGui::IsItemHovered())
                 MenuTooltip("custom name, like a tf2 name tag, on the backpack / loadout item\n"
@@ -4150,6 +4206,8 @@ static void Page_Hats()
                         const HatSlot was = t;
                         t = was.def > 0 ? HatSlot{ d->def, 0, was.unusual, was.paint } : HatSlot{ d->def, 0, -1, -1 };
                         memcpy(t.name, was.name, sizeof(t.name));   // the name tag stays on the slot through a swap
+                        t.spellPaint = was.spellPaint; t.spellFoot = was.spellFoot;   // so do its spells
+                        t.spellVoice = was.spellVoice;
                     }
                 }
             ImGui::EndListBox();

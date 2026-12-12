@@ -20,8 +20,10 @@ constexpr int kHatSlots = 64;
 // useHead/zOff: TF2's own loadout item options ("use head origin" + effect height slider, attrs
 // 520/519, -8..8 u). Set only from TF2's loadout screen (hats_inv.cpp GC hook), saved in the cfg.
 // name: name tag (UTF-8, "" = none), shown on the backpack copy (hats_inv.cpp GetCustomName hook).
+// spellPaint / spellFoot: index into k_hatPaintSpells / k_hatFootSpells (hats_pure.h), 0 = none.
+// spellVoice: Voices From Below, 0 / 1.
 struct HatSlot { int def; int style; int unusual; int paint; uint16_t eqMask; uint8_t eqPos[10];
-                 int useHead; float zOff; char name[kNameTagLen]; };
+                 int useHead; float zOff; char name[kNameTagLen]; int spellPaint; int spellFoot; int spellVoice; };
 
 extern bool    g_hatsEnable;
 extern bool    g_hatsBackpack;   // also put each worn hat in TF2's own backpack (hats_inv.cpp)
@@ -38,6 +40,8 @@ int             Hats_LocalClass();   // 0 when not in a game
 // on g_eject it frees them on the game thread, and thread.cpp waits on Hats_AnyLive for that.
 void Hats_FrameStage(int stage);
 bool Hats_AnyLive();
+// skins.cpp TF_IsHolidayActive hook: a worn hat has a spell (both are read only on Halloween).
+bool Hats_WantHoliday();
 // killfeed.cpp FireEvent hook. TF2 rule: a loadout change shows at the next spawn or resupply
 // (post_inventory_application), never mid-life -- the worn set is a snapshot taken on those events.
 void Hats_OnGameEvent(void* pEvent);

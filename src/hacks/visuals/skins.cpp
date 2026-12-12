@@ -1214,13 +1214,22 @@ int Skins_BuildAttrs(const SkinCfg& c, SkinAttr* out, int cap, bool inv)
     // definition answers for, so the composite never builds and the weapon looks stock.
     // Backpack copy: 214 is also what puts the strange rank in the name
     // (CStrangeRankLocalizationGenerator, econ_item_description.cpp:494).
-    if (c.statClock || (inv && c.australium)) {
-        put(214, AsFloatBits(c.statKills));  // kill_eater
-        put(292, 0.0f);                      // score type: kills
+    // Strangify (c.strange) is the same pair without the clock's carrier def: a strange in the
+    // backpack / loadout / inspect, rank from the score type ("Points Scored" has its own ranks).
+    if (c.statClock || c.strange || (inv && c.australium)) {
+        put(214, AsFloatBits(c.statKills));   // kill_eater (stored_as_integer)
+        put(292, (float)c.strangeType);       // kill_eater_score_type (float)
         if (!inv && c.statClock && c.weaponSkinDef <= 0 && c.paintKitId <= 0) {
             put(834, AsFloatBits(k_noPaintKit));
             put(725, 0.2f);   // wear; GetPaintKitWear must answer
         }
+        // Strange parts: the user-customizable kill eater pairs (econ_item_constants.cpp:493),
+        // what a real Strange Part writes. Count int bits, type float.
+        for (int k = 0; k < 3; ++k)
+            if (c.partType[k] >= 0) {
+                put((uint16_t)(379 + 2 * k), AsFloatBits(c.partCount[k]));
+                put((uint16_t)(380 + 2 * k), (float)c.partType[k]);
+            }
     }
 
     if (c.spellFlags & kCfgSpell_Exorcism) put(1009, 1.0f);
@@ -2134,9 +2143,12 @@ static constexpr int k_holidayHalloween = 9;
 static bool __fastcall h_TF_IsHolidayActive(int eHoliday)
 {
     MiscHookGuard _g;
-    if (!g_eject && eHoliday == k_holidayHalloween && g_enableSkins)
-        for (const auto& [id, c] : g_skinCfgs)
-            if (c.enabled && c.spellFlags) return true;
+    if (!g_eject && eHoliday == k_holidayHalloween) {
+        if (g_enableSkins)
+            for (const auto& [id, c] : g_skinCfgs)
+                if (c.enabled && c.spellFlags) return true;
+        if (Hats_WantHoliday()) return true;   // hat paint spell / footprints (hats.cpp)
+    }
     return o_TF_IsHolidayActive(eHoliday);
 }
 
@@ -2796,7 +2808,7 @@ void Skins_SaveCfg(FILE* f)
 {
     fprintf(f, "enableSkins=%d\n", g_enableSkins ? 1 : 0);
     fprintf(f, "skinsBackpack=%d\n", g_skinsBackpack ? 1 : 0);
-    char buf[1024];   // one weapon's block is ~500 bytes; same text the wire carries (skinshare_pure.h)
+    char buf[2048];   // one weapon's block is ~650 bytes; same text the wire carries (skinshare_pure.h)
     for (const auto& [id, c] : g_skinCfgs) {
         if (SkinPure_Format(buf, sizeof(buf), id, c)) fputs(buf, f);
         // own line, off the wire (SkinPure_SetField reads it back). Menu input is single-line.

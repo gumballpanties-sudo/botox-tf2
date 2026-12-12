@@ -205,7 +205,7 @@ __declspec(noinline) static void* MakeCustomData(const SkinAttr* attrs, int na, 
 
 // Every attribute a hat item can carry. The row block is made this big up front, so a menu or
 // loadout-screen change rewrites the rows in place (SetRows) instead of rebuilding the item.
-static constexpr int kHatAttrCap = 5;
+static constexpr int kHatAttrCap = 8;
 
 static float IntBits(uint32_t v) { float f; memcpy(&f, &v, 4); return f; }
 
@@ -221,6 +221,12 @@ static int HatAttrs(const HatSlot& s, const HatDef* d, SkinAttr* a /* [kHatAttrC
     }
     if (d->paintable)
         if (const HatPaint* p = Hats_Paint(s.paint)) { a[na++] = { 142, (float)p->rgb }; a[na++] = { 261, (float)p->rgb2 }; }
+    // Spells: "Halloween: <name>" lines in the description, like a real spelled hat (hats.cpp Spawn).
+    if (const int sp = Hat_SpellIdx(s.spellPaint, k_hatPaintSpellCount); sp && d->paintable)
+        a[na++] = { 1004, (float)k_hatPaintSpells[sp].value };
+    if (const int sf = Hat_SpellIdx(s.spellFoot, k_hatFootSpellCount))
+        a[na++] = { 1005, (float)k_hatFootSpells[sf].value };
+    if (s.spellVoice) a[na++] = { 1006, 1.0f };   // SPELL: Halloween voice modulation
     return na;
 }
 
@@ -400,7 +406,8 @@ void HatsInv_Tick(bool want)
                 bool upd = SyncEquips(it, s);
                 if (upd) DebugLog("hats inv: slot %d equips -> mask 0x%X", i, s.eqMask);
                 if (b.style != s.style || b.unusual != s.unusual || b.paint != s.paint
-                    || b.useHead != s.useHead || b.zOff != s.zOff) {
+                    || b.useHead != s.useHead || b.zOff != s.zOff
+                    || b.spellPaint != s.spellPaint || b.spellFoot != s.spellFoot || b.spellVoice != s.spellVoice) {
                     // Same item, new look: rows rewritten in place, so the loadout screen keeps
                     // the item (its options panel, equip state, preview) and just re-reads it.
                     SkinAttr a[kHatAttrCap]; const int na = HatAttrs(s, d, a);
@@ -637,10 +644,11 @@ __declspec(noinline) static bool PatchRealSEH(uint8_t* b, RealPatch& p, int key,
         SkinAttr a[kSkinAttrCap];
         const int na = Skins_BuildAttrs(cfg, a, kSkinAttrCap, true);
         // A real kill count stays: our stat clock only ADDS one to an item that has none.
+        // Strangify is an explicit count + score type, so it lays over the real one.
         AttrRows rows = RowsOf(cd);
         bool ours214 = false;
         for (int j = 0; j < p.st.n; ++j) if (p.st.r[j].def == 214 && !p.st.r[j].had) ours214 = true;
-        const bool keepReal214 = Rows_Find(rows, 214) >= 0 && !ours214;
+        const bool keepReal214 = !cfg.strange && Rows_Find(rows, 214) >= 0 && !ours214;
         uint16_t defs[kSkinAttrCap]; uint32_t vals[kSkinAttrCap]; int n = 0;
         for (int i = 0; i < na; ++i) {
             if (keepReal214 && (a[i].def == 214 || a[i].def == 292)) continue;

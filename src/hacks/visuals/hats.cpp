@@ -223,7 +223,9 @@ static void Release(int i, const char* why)
 static bool SameCfg(const HatSlot& a, const HatSlot& b)
 {
     return a.def == b.def && a.style == b.style && a.unusual == b.unusual && a.paint == b.paint
-        && a.useHead == b.useHead && a.zOff == b.zOff;
+        && a.useHead == b.useHead && a.zOff == b.zOff && a.spellPaint == b.spellPaint
+        && a.spellFoot == b.spellFoot && a.spellVoice == b.spellVoice;   // not on the hat, but
+                                                    // PlayerSpellTick / Hats_WantHoliday read L.cfg
 }
 
 static int ClampStyle(const HatDef* d, int s) { return (s >= 0 && s < d->nStyles) ? s : 0; }
@@ -268,6 +270,11 @@ static void Spawn(int i, const HatSlot& c, const HatDef* d, int cls, int team, u
             Skins_SetAttribute(attrs, 142, (float)p->rgb);              // set item tint RGB
             Skins_SetAttribute(attrs, 261, (float)p->rgb2);             // set item tint RGB 2 (BLU)
         }
+    // Paint spell: overrides the paint while TF_IsHolidayActive(Halloween) says yes, which the
+    // skins.cpp hook does while a live hat has a spell (Hats_WantHoliday). Same material proxy as
+    // paint, so only paintable hats show it.
+    if (const int sp = Hat_SpellIdx(c.spellPaint, k_hatPaintSpellCount); sp && d->paintable)
+        Skins_SetAttribute(attrs, 1004, (float)k_hatPaintSpells[sp].value);  // SPELL: set item tint RGB
 
     if (!NetCall(pNet, 6, true)) { DebugLog("hats: PreDataUpdate faulted at %d", idx); return; }
 
@@ -288,8 +295,9 @@ static void Spawn(int i, const HatSlot& c, const HatDef* d, int cls, int team, u
     NetCall(pNet, 3, true);
 
     s_live[i] = { e, c, cls, team, owner, s_frame };
-    DebugLog("hats: spawn slot %d idx %d def %d '%s' style %d unu %d paint %d model %d (spawn picked %d) ent %p",
-             i, idx, d->def, d->name, style, c.unusual, c.paint, RdI(e, s_off.modelIndex), spawnIdx, e);
+    DebugLog("hats: spawn slot %d idx %d def %d '%s' style %d unu %d paint %d spell %d/%d/%d model %d (spawn picked %d) ent %p",
+             i, idx, d->def, d->name, style, c.unusual, c.paint, c.spellPaint, c.spellFoot, c.spellVoice,
+             RdI(e, s_off.modelIndex), spawnIdx, e);
 }
 
 // ---- bodygroups ---------------------------------------------------------------------------------
@@ -578,6 +586,66 @@ bool Hats_AnyLive()
     return HatsInv_AnyLive();
 }
 
+// Live hats, peers' included (their paint spells need the holiday too). Read off the game thread
+// as well (material proxies): ints, a stale answer costs one frame.
+bool Hats_WantHoliday()
+{
+    if (g_eject) return false;
+    for (const LiveHat& h : s_live)
+        if (h.ent && (h.cfg.spellPaint > 0 || h.cfg.spellFoot > 0 || h.cfg.spellVoice > 0)) return true;
+    return false;
+}
+
+// Footprints + voice spells. Both are hooked on the PLAYER: halloween_footstep_type
+// (c_tf_player.cpp:9061, tf_player_shared.cpp:12107) and halloween_voice_modulation
+// (C_TFPlayer::ClientAdjustVOPitch, c_tf_player.cpp:11681: CHAN_VOICE pitch x0.8). Our hats never
+// become the player's attribute providers (ReapplyProvision only runs on a networked parity change,
+// attribute_manager.cpp:148), so the values go on the WEARER's own list, DT_BasePlayer
+// m_AttributeList (c_baseplayer.cpp:276, sent for every player; its manager is set in the ctor,
+// so a write clears the hook cache). Wearer = owner of a live hat: us, and shared peers (their hats
+// are live on their players while "show shared" is on), so a peer's footprints show here too: other
+// players' steps fire off their own anim events on this client (FireEvent 7001, c_tf_player.cpp:9021).
+// The server rarely resends that list, but a resend replaces it: re-stamped every frame,
+// Skins_SetAttribute skips same-value writes. Off = 0 written once (a runtime attribute cannot be
+// removed; 0 = no effect for both). `off` = everything off (eject, hats + shared off, not in game).
+static constexpr int kMaxPlayerIdx = 65;   // player entity indices 1..64
+static void PlayerSpellTick(bool off)
+{
+    static int     s_offPlayerAttrs = 0;
+    static uint8_t s_wrote[kMaxPlayerIdx] = {};   // bit 0 footprints, bit 1 voice
+    int foot[kMaxPlayerIdx] = {}, voice[kMaxPlayerIdx] = {};
+    bool any = false;
+    if (!off)
+        for (const LiveHat& L : s_live) {
+            const int idx = (int)(L.owner & 0xFFF);
+            if (!L.ent || idx < 1 || idx >= kMaxPlayerIdx) continue;
+            if (!foot[idx]) foot[idx] = k_hatFootSpells[Hat_SpellIdx(L.cfg.spellFoot, k_hatFootSpellCount)].value;
+            if (L.cfg.spellVoice) voice[idx] = 1;
+            any |= foot[idx] || voice[idx];
+        }
+    for (int i = 1; i < kMaxPlayerIdx && !any; ++i) any = s_wrote[i] != 0;
+    if (!any) return;
+    if (!s_offPlayerAttrs) {
+        RecvTable* t = FindNetworkTable("DT_BasePlayer");
+        const int o = t ? FindPropOffset(t, "m_AttributeList") : 0;
+        s_offPlayerAttrs = o > 0 ? o : -1;
+        DebugLog("hats: player m_AttributeList 0x%X -> footprints / voice spells %s", o, o > 0 ? "on" : "off");
+    }
+    if (s_offPlayerAttrs <= 0) return;
+    const uint16_t attr[2] = { 1005, 1006 };   // SPELL: footstep type / voice modulation (both float)
+    for (int idx = 1; idx < kMaxPlayerIdx; ++idx) {
+        const int want[2] = { foot[idx], voice[idx] };
+        if (!want[0] && !want[1] && !s_wrote[idx]) continue;
+        void* pl = GetClientEntity(idx);
+        if (!pl) { s_wrote[idx] = 0; continue; }   // gone: its list went with it
+        for (int k = 0; k < 2; ++k) {
+            if (!want[k] && !(s_wrote[idx] >> k & 1)) continue;
+            if (Skins_SetAttribute(static_cast<uint8_t*>(pl) + s_offPlayerAttrs, attr[k], (float)want[k]))
+                s_wrote[idx] = want[k] ? (s_wrote[idx] | 1u << k) : (s_wrote[idx] & ~(1u << k));
+        }
+    }
+}
+
 // One slot, one frame: keep / release / spawn against what it should be wearing now. `wear` false
 // with a live hat releases it; `c` is read only when spawning.
 static void TickSlot(int i, const HatSlot& c, const HatDef* d, bool wear, int cls, int team, unsigned owner)
@@ -718,6 +786,7 @@ void Hats_FrameStage(int stage)
     const bool peersOn = g_shareNet && g_shareRecv;
     if (!g_hatsEnable) s_appliedOnce = false;   // the next spawn applies whatever the menu holds by then
     if (g_eject || (!g_hatsEnable && !peersOn) || !IsInGame()) {
+        PlayerSpellTick(true);
         for (int i = 0; i < kTotalSlots; ++i)
             if (s_live[i].ent) Release(i, g_eject ? "eject" : "off");
         if (s_bodyOpCount) s_bodyOpCount = 0;
@@ -753,6 +822,7 @@ void Hats_FrameStage(int stage)
         TickSlot(i, c, d, wear, cls, team, owner);
     }
     TickPeers();
+    PlayerSpellTick(false);   // ours + peers' footprints / voices onto their wearers
 
     UpdateBody(localIdx, pLocal);
     for (int i = 0; i < kTotalSlots; ++i) SyncVisibility(i);
@@ -782,7 +852,7 @@ void Hats_SaveCfg(FILE* f)
         if (c.def <= 0) continue;
         fprintf(f, "hat_%d=%d %d %d %d %u", i, c.def, c.style, c.unusual, c.paint, (unsigned)c.eqMask);
         for (int k = 1; k <= 9; ++k) fprintf(f, " %u", (unsigned)c.eqPos[k]);
-        fprintf(f, " %d %.3f\n", c.useHead ? 1 : 0, c.zOff);
+        fprintf(f, " %d %.3f %d %d %d\n", c.useHead ? 1 : 0, c.zOff, c.spellPaint, c.spellFoot, c.spellVoice);
         // after its hat_ line: that one resets the slot. "hatname_" is no "hat_" prefix, so
         // neither Hats_LoadCfg's slot parse nor the p2p wire (skinshare_pure.h) takes it.
         char tag[kNameTagLen];
@@ -812,12 +882,16 @@ bool Hats_LoadCfg(const char* key, const char* val)
     HatSlot c = { 0, 0, -1, -1 };
     unsigned m = 0, p[10] = {};
     int head = 0; float z = 0.f;   // absent in configs from before the loadout effect offset
-    if (sscanf(val, "%d %d %d %d %u %u %u %u %u %u %u %u %u %u %d %f", &c.def, &c.style, &c.unusual, &c.paint, &m,
-               &p[1], &p[2], &p[3], &p[4], &p[5], &p[6], &p[7], &p[8], &p[9], &head, &z) >= 1 && Hats_Find(c.def)) {
+    int sp = 0, sf = 0, sv = 0;    // absent in configs from before the spells
+    if (sscanf(val, "%d %d %d %d %u %u %u %u %u %u %u %u %u %u %d %f %d %d %d", &c.def, &c.style, &c.unusual, &c.paint, &m,
+               &p[1], &p[2], &p[3], &p[4], &p[5], &p[6], &p[7], &p[8], &p[9], &head, &z, &sp, &sf, &sv) >= 1 && Hats_Find(c.def)) {
+        c.spellVoice = sv ? 1 : 0;
         c.eqMask = (uint16_t)(m & 0x3FF);
         for (int k = 1; k <= 9; ++k) c.eqPos[k] = (uint8_t)p[k];
         c.useHead = head ? 1 : 0;
         c.zOff = (z == z && z >= -8.f && z <= 8.f) ? z : 0.f;
+        c.spellPaint = Hat_SpellIdx(sp, k_hatPaintSpellCount);
+        c.spellFoot  = Hat_SpellIdx(sf, k_hatFootSpellCount);
         g_hatSlots[i] = c;
     }
     return true;

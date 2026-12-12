@@ -56,7 +56,13 @@ struct SkinCfg {
     bool     festivized = false; // attr 2053 is_festivized
     bool     festive    = false; // swap the def index for the Festive variant (Scattergun 669)
     bool     statClock  = false; // attr 214 kill_eater + 292 kill_eater_score_type
-    int      statKills  = 0;
+    int      statKills  = 0;     // the strange counter's value (clock + strange share it)
+    bool     strange    = false; // strangify: 214 + 292 + quality 11, no clock model needed
+    int      strangeType = 0;    // attr 292 value: kill_eater_score_types id (0 kills, 64 points ..)
+    // Strange parts = attrs 379/380, 381/382, 383/384 (kill eater user 1-3: count, score type).
+    // type -1 = empty part slot.
+    int      partType[3]  = { -1, -1, -1 };
+    int      partCount[3] = {};
     uint8_t  spellFlags = 0;     // kCfgSpell_Exorcism | kCfgSpell_Pumpkin | kCfgSpell_Fire
     int      weaponSkinDef = 0;  // 15xxx def for a weapon-specific skin (0 = generic warpaint)
     int      reskinDef     = 0;  // reskin variant def index (0 = stock, 741 = Rainblower, ...)

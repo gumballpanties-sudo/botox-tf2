@@ -58,8 +58,9 @@ inline size_t Share_EncodeBody(char* out, size_t cap, const std::unordered_map<i
     if (hats)
         for (int i = 0; i < kHatSlots; ++i) {
             if (hats[i].def <= 0) continue;
-            const int n = snprintf(out + len, cap - len, "hat_%d=%d %d %d %d\n", i, hats[i].def, hats[i].style,
-                                   hats[i].unusual, hats[i].paint);
+            // spells trail: an older peer's "== 4" parse still reads the first four
+            const int n = snprintf(out + len, cap - len, "hat_%d=%d %d %d %d %d %d %d\n", i, hats[i].def, hats[i].style,
+                                   hats[i].unusual, hats[i].paint, hats[i].spellPaint, hats[i].spellFoot, hats[i].spellVoice);
             if (n <= 0 || (size_t)n >= cap - len) return 0;
             len += (size_t)n;
         }
@@ -127,10 +128,15 @@ inline void Share_DecodeBody(const char* data, size_t len, PeerLoadout& lo)
             const int i = atoi(key + 4);
             if (i < 0 || i >= kHatSlots) continue;
             HatSlot c = { 0, 0, -1, -1 };
-            if (sscanf(val, "%d %d %d %d", &c.def, &c.style, &c.unusual, &c.paint) == 4 && c.def > 0 && c.def < 65536) {
+            if (sscanf(val, "%d %d %d %d %d %d %d", &c.def, &c.style, &c.unusual, &c.paint, &c.spellPaint, &c.spellFoot,
+                       &c.spellVoice) >= 4
+                && c.def > 0 && c.def < 65536) {
                 if (c.style < 0 || c.style > 15) c.style = 0;
                 if (c.unusual < -1 || c.unusual > 10000) c.unusual = -1;
                 if (c.paint < -1 || c.paint > 255) c.paint = -1;
+                c.spellPaint = Hat_SpellIdx(c.spellPaint, k_hatPaintSpellCount);
+                c.spellFoot  = Hat_SpellIdx(c.spellFoot,  k_hatFootSpellCount);
+                c.spellVoice = c.spellVoice ? 1 : 0;
                 lo.hats[i] = c;
             }
         }

@@ -9,6 +9,25 @@ struct HatStyle { const char* name; const char* mdl; const char* hide; };
 struct HatDef   { int def; const char* name; uint16_t classMask; bool paintable; int nStyles; const HatStyle* styles; };
 struct HatPaint { const char* name; int rgb; int rgb2; };
 
+// Halloween spells (items_game.txt string_lookups + tf_english). Row 0 = none; value = the
+// attribute value. Paint: attr 1004 "SPELL: set item tint RGB" on the hat, an index the client
+// remaps to colors (CEconItemView::GetModifiedRGBValue). Footprints: attr 1005 "SPELL: set
+// Halloween footstep type", read off the PLAYER's attribute hook: an RGB, 1 = team color, 2 = HHH.
+struct HatSpell { const char* name; int value; };
+inline constexpr HatSpell k_hatPaintSpells[] = {
+    { "none", 0 }, { "Die Job", 0 }, { "Chromatic Corruption", 1 }, { "Putrescent Pigmentation", 2 },
+    { "Spectral Spectrum", 3 }, { "Sinister Staining", 4 },
+};
+inline constexpr HatSpell k_hatFootSpells[] = {
+    { "none", 0 }, { "Team Spirit", 1 }, { "Headless Horseshoes", 2 }, { "Gangreen", 8421376 },
+    { "Corpse Gray", 3100495 }, { "Violent Violet", 5322826 }, { "Rotten Orange", 13595446 },
+    { "Bruised Purple", 8208497 },
+};
+inline constexpr int k_hatPaintSpellCount = (int)(sizeof(k_hatPaintSpells) / sizeof(k_hatPaintSpells[0]));
+inline constexpr int k_hatFootSpellCount  = (int)(sizeof(k_hatFootSpells)  / sizeof(k_hatFootSpells[0]));
+// Out-of-range (peer, old cfg, hand edit) = none.
+inline int Hat_SpellIdx(int i, int count) { return (i > 0 && i < count) ? i : 0; }
+
 // TF class index -> the schema's class usability string (tf_item_schema.cpp:505).
 inline const char* Hat_ClassName(int cls)
 {

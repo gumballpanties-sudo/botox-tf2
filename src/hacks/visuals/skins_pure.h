@@ -20,7 +20,11 @@ inline int SkinPure_Format(char* out, size_t cap, int id, const SkinCfg& c)
         id, c.ksColor[0], c.ksColor[1], c.ksColor[2], id, c.unusual, id, c.australium ? 1 : 0,
         id, c.festivized ? 1 : 0, id, c.festive ? 1 : 0, id, c.statClock ? 1 : 0, id, c.statKills,
         id, (int)c.spellFlags, id, c.weaponSkinDef, id, c.reskinDef, id, c.reskinStyle);
-    return (n > 0 && (size_t)n < cap) ? n : 0;
+    if (n <= 0 || (size_t)n >= cap) return 0;
+    const int m = snprintf(out + n, cap - n, "skin_%d_strange=%d\nskin_%d_strangeType=%d\nskin_%d_parts=%d %d %d %d %d %d\n",
+        id, c.strange ? 1 : 0, id, c.strangeType, id,
+        c.partType[0], c.partCount[0], c.partType[1], c.partCount[1], c.partType[2], c.partCount[2]);
+    return (m > 0 && (size_t)m < cap - n) ? n + m : 0;
 }
 
 // Bounded copy into a name tag buffer; null = "". Cuts at a byte, never past the 0.
@@ -40,7 +44,17 @@ inline bool SkinPure_SetField(SkinCfg& c, const char* field, const char* val)
     if      (strcmp(field, "name")          == 0) SkinPure_CopyName(c.nameTag, val);
     // "enabled" opens every block (SkinPure_Format) and a name line only follows when there is
     // one: clear it here, or a loaded cfg with no name for this weapon keeps the old one.
-    else if (strcmp(field, "enabled")       == 0) { c.enabled = b; c.nameTag[0] = 0; }
+    // Same for the strange fields: a cfg from before them has no such lines.
+    else if (strcmp(field, "enabled")       == 0) {
+        c.enabled = b; c.nameTag[0] = 0;
+        c.strange = false; c.strangeType = 0;
+        for (int k = 0; k < 3; ++k) { c.partType[k] = -1; c.partCount[k] = 0; }
+    }
+    else if (strcmp(field, "strange")       == 0) c.strange       = b;
+    else if (strcmp(field, "strangeType")   == 0) c.strangeType   = atoi(val);
+    else if (strcmp(field, "parts")         == 0)
+        sscanf(val, "%d %d %d %d %d %d", &c.partType[0], &c.partCount[0], &c.partType[1], &c.partCount[1],
+               &c.partType[2], &c.partCount[2]);
     else if (strcmp(field, "paintKitId")    == 0) c.paintKitId    = atoi(val);
     else if (strcmp(field, "pattern")       == 0) c.pattern       = strtoull(val, nullptr, 10);
     else if (strcmp(field, "wear")          == 0) c.wear          = (float)atof(val);
@@ -77,6 +91,11 @@ inline void SkinPure_Sanitize(SkinCfg& c)
     for (float& f : c.ksColor) f = f < 0.f ? 0.f : (f > 1.f ? 1.f : f);
     c.unusual       = cl(c.unusual, -1, 10000);
     c.statKills     = cl(c.statKills, 0, 100000000);
+    c.strangeType   = cl(c.strangeType, 0, 1000);
+    for (int k = 0; k < 3; ++k) {
+        c.partType[k]  = cl(c.partType[k], -1, 1000);
+        c.partCount[k] = cl(c.partCount[k], 0, 100000000);
+    }
     c.spellFlags   &= 0x7;
     c.weaponSkinDef = (c.weaponSkinDef >= 15000 && c.weaponSkinDef < 16000) ? c.weaponSkinDef : 0;
     c.reskinDef     = cl(c.reskinDef, 0, 65535);
@@ -111,7 +130,7 @@ inline int SkinPure_SheenIdx(const SkinCfg& c)
 inline int SkinPure_InvQuality(const SkinCfg& c)
 {
     if (c.unusual >= 0)                          return 5;
-    if (c.statClock || c.australium)             return 11;
+    if (c.statClock || c.strange || c.australium) return 11;
     if (c.paintKitId > 0 || c.weaponSkinDef > 0) return 15;
     return 6;
 }
@@ -252,7 +271,7 @@ struct NameTagTable {
 // Not the name tag: it is no attribute, a rename only re-announces the copy (SkinsInv_Tick).
 inline bool SkinPure_Same(const SkinCfg& a, const SkinCfg& b)
 {
-    char x[1024], y[1024];
+    char x[2048], y[2048];
     return SkinPure_Format(x, sizeof(x), 1, a) && SkinPure_Format(y, sizeof(y), 1, b) && strcmp(x, y) == 0;
 }
 
@@ -266,7 +285,7 @@ inline unsigned SkinPure_Classify(const SkinCfg& was, const SkinCfg& now)
     if (was.weaponSkinDef != now.weaponSkinDef || was.reskinDef != now.reskinDef
         || was.reskinStyle != now.reskinStyle  || was.festive    != now.festive
         || was.australium  != now.australium   || was.statClock  != now.statClock
-        || was.unusual     != now.unusual)
+        || was.unusual     != now.unusual      || was.strange    != now.strange)
         r |= SC_Rebuild;
     // Same, but typed or dragged: one per keystroke / drag frame would be a full update each.
     if (was.paintKitId != now.paintKitId || was.pattern != now.pattern || was.wear != now.wear)
