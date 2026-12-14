@@ -4,6 +4,9 @@
 // botox m_chat_translator / m_chat_translator_language (index into kChatLanguageNames)
 inline bool g_chatTranslator     = false;
 inline int  g_chatTranslatorLang = 0;
+inline bool g_chatOwn            = false;   // your lines with the prefix go out translated
+inline int  g_chatOwnLang        = 1;
+inline char g_chatOwnPrefix[16]  = "!t";
 
 // botox m_bot_names*. mode 0 original, 1 same name, 2 random string, 3 steam names.
 // "random rank + medal" has no TF2 counterpart (scoreboard draws no rank/medal), not ported.

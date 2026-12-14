@@ -312,17 +312,23 @@ inline bool ParseJson(const std::string& body, JVal& out)
 }
 
 // translate.googleapis.com gtx: [[["out","in",...],...],null,"src",null,null,null,conf,...]
-// true = a translation worth printing (botox translate()'s accept rule, 1:1).
-inline bool ParseGtx(const std::string& body, const std::string& original, const std::string& target,
-                     std::string& out, std::string& source)
+inline bool ReadGtx(const std::string& body, std::string& out, std::string& source, double& conf)
 {
     JVal root;
     if (!ParseJson(body, root) || root.t != JVal::Arr || root.a.empty() || root.a[0].t != JVal::Arr) return false;
     for (const JVal& seg : root.a[0].a)
         if (seg.t == JVal::Arr && !seg.a.empty() && seg.a[0].t == JVal::Str) out += seg.a[0].s;
     source = root.a.size() > 2 && root.a[2].t == JVal::Str ? root.a[2].s : std::string();
-    const double conf = root.a.size() > 6 && root.a[6].t == JVal::Num ? root.a[6].n : 0.0;
-    return !out.empty() && BaseCode(source) != BaseCode(target) && Lower(out) != Lower(original) &&
+    conf = root.a.size() > 6 && root.a[6].t == JVal::Num ? root.a[6].n : 0.0;
+    return !out.empty();
+}
+
+// true = a translation worth printing (botox translate()'s accept rule, 1:1).
+inline bool ParseGtx(const std::string& body, const std::string& original, const std::string& target,
+                     std::string& out, std::string& source)
+{
+    double conf = 0.0;
+    return ReadGtx(body, out, source, conf) && BaseCode(source) != BaseCode(target) && Lower(out) != Lower(original) &&
            !(conf < 0.7 && ShortLatin(original));
 }
 

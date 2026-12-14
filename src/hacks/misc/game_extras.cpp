@@ -1,5 +1,6 @@
 #include "game_extras.h"
 #include "game_pure.h"
+#include "chat_send_core.h"
 #include "names.h"                      // custom names: same answer as C_PlayerResource::GetPlayerName
 #include "../aim/aim.h"                 // Aim_ChatPrint (CBaseHudChat::ChatPrintf, game thread)
 #include "../movement/detections.h"     // g_detectionLabel, the chat brand botox's brand() reads
@@ -407,11 +408,12 @@ void PingApply()
 }
 
 // ==== chat translator ===============================================================
-struct ChatJob { std::string name, text, lang; };
+struct ChatJob { std::string name, text, lang; bool own = false, team = false; uint64_t typedMs = 0; };
 std::mutex              s_chatLock;
 std::deque<ChatJob>     s_jobs;
 std::deque<std::string> s_lines;    // finished, printed on the game thread
 bool                    s_chatWorker = false;   // under s_chatLock
+n_chat_send::outbox_t   s_outbox;               // your translated lines, under s_chatLock
 
 DWORD WINAPI ChatWorker(LPVOID)
 {
@@ -425,8 +427,18 @@ DWORD WINAPI ChatWorker(LPVOID)
             s_jobs.pop_front();
         }
         std::string body, out, source;
-        if (!HttpGet("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + job.lang +
-                     "&dt=t&q=" + n_game::UrlEncode(job.text), body))
+        const bool got = HttpGet("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + job.lang +
+                                 "&dt=t&q=" + n_game::UrlEncode(job.text), body);
+        if (job.own)
+        {
+            double conf = 0.0;
+            const bool ok = got && n_game::ReadGtx(body, out, source, conf);
+            DebugLog("chat translator: own -> %s %s", job.lang.c_str(), ok ? "ok" : "FAILED, sent plain");
+            std::lock_guard<std::mutex> lock(s_chatLock);
+            s_outbox.push(ok ? out : job.text, job.team, job.typedMs);
+            continue;
+        }
+        if (!got)
         {
             static int s_fails = 0;
             if ((s_fails++ % 20) == 0) DebugLog("chat translator: request failed (%d so far)", s_fails);
@@ -454,6 +466,50 @@ __declspec(noinline) int CopyUserMessage(void* bf, uint8_t* out, int cap)
         memcpy(out, data, bytes);
         return bytes;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+// engine Cmd_ExecuteCommand(const CCommand&, cmd_source_t, int slot): every say ends here (chat
+// box, console, bind, own listen server). src 0 = a remote client on our listen server.
+// CCommand x64: argc @0, argv0 size @4, ArgS buffer @8, argv @0x408.
+using CmdExecute_t = void*(__fastcall*)(const uint8_t*, int, int);
+CmdExecute_t o_CmdExecute = nullptr;
+
+bool OwnSay(const uint8_t* cmd)
+{
+    const int argc = *reinterpret_cast<const int*>(cmd), argsAt = *reinterpret_cast<const int*>(cmd + 4);
+    if (argc < 2 || argsAt <= 0 || argsAt >= 512) return false;
+    const int kind = n_chat_send::say_kind(*reinterpret_cast<const char* const*>(cmd + 0x408));
+    if (!kind || !g_chatTranslator || !g_chatOwn || s_stop || !IsInGame()) return false;
+
+    std::lock_guard<std::mutex> lock(s_chatLock);
+    ChatJob job;
+    if (!s_outbox.take(reinterpret_cast<const char*>(cmd + 8 + argsAt), g_chatOwnPrefix, job.text)) return false;
+    // no worker = nothing would ever answer: let the line through as typed
+    if (!s_chatWorker && !(s_chatWorker = StartWorker(ChatWorker, nullptr))) return false;
+    job.lang    = kLanguageCodes[(std::min)((std::max)(g_chatOwnLang, 0), kLanguageCount - 1)];
+    job.own     = true;
+    job.team    = kind == 2;
+    job.typedMs = GetTickCount64();
+    // before other players' lines, after your earlier ones
+    s_jobs.insert(std::find_if(s_jobs.begin(), s_jobs.end(), [](const ChatJob& j) { return !j.own; }), std::move(job));
+    return true;
+}
+
+void* __fastcall h_CmdExecute(const uint8_t* cmd, int src, int slot)
+{
+    MiscHookGuard _g;
+    if (!g_eject && cmd && src != 0 && OwnSay(cmd)) return nullptr;
+    return o_CmdExecute(cmd, src, slot);
+}
+
+void OwnSayPending()
+{
+    std::string cmd;
+    {
+        std::lock_guard<std::mutex> lock(s_chatLock);
+        if (IsInGame()) cmd = s_outbox.pop(GetTickCount64());
+    }
+    if (!cmd.empty()) EngineExec(cmd.c_str());
 }
 
 void ChatPrintPending()
@@ -652,6 +708,9 @@ bool s_wasInGame = false;
 // ==== public ========================================================================
 void GameExtras_Install()
 {
+    InstallPatternHook(GetModuleHandleA("engine.dll"), "chat translator: Cmd_ExecuteCommand",
+                       "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 44 8B 09 45 8B F0 8B EA 48 8B F9",
+                       (void*)h_CmdExecute, (void**)&o_CmdExecute);
     InstallPatternHook(GetModuleHandleA("client.dll"), "backpack expander: GetMaxItemCount",
                        "40 53 48 83 EC ? 48 8B 89 ? ? ? ? BB", (void*)h_GetMaxItemCount, (void**)&o_GetMaxItemCount);
     if (o_GetPlayerInfo || !g_engine) return;
@@ -705,6 +764,7 @@ void GameExtras_Frame(int stage)
     }
 
     ChatPrintPending();
+    OwnSayPending();
 
     static DWORD s_last = 0;
     const DWORD now = GetTickCount();

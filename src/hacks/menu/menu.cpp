@@ -3251,6 +3251,12 @@ static void Page_MiscMain()
         if (g_chatTranslator)
             ImGui::OptionPopup("chat translator settings", []() {
                 ImGui::Combo("translate to##chat translator", &g_chatTranslatorLang, kChatLanguageNames);
+                ImGui::Checkbox("translate my own messages prefix", &g_chatOwn);
+                if (g_chatOwn)
+                {
+                    ImGui::Combo("translate mine to##chat translator", &g_chatOwnLang, kChatLanguageNames);
+                    ImGui::InputTextWithHint("prefix##chat translator", "!t", g_chatOwnPrefix, sizeof(g_chatOwnPrefix));
+                }
             }, ImVec2(220.f, -1.f));
 
         ImGui::Checkbox("bot names", &g_botNames);
